@@ -1,0 +1,4 @@
+# Cenário 1: Execução Serial Sem Conflitos
+# Duas transações independentes acessando itens de dados distintos (x e y).
+# Esperado: Nenhuma transação entra em delay, nenhum deadlock, HF idêntica à HI.
+r1(x) w1(x) c1 r2(y) w2(y) c2

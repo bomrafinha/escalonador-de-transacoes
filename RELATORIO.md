@@ -1,0 +1,340 @@
+# Relatório Técnico: Implementação de um Simulador de Escalonador de Transações por Strict 2PL
+
+**Disciplina:** Sistemas de Gerenciamento de Bancos de Dados (SGBD) / Teoria de Concorrência  
+**Tema:** Protocolo de Bloqueio em Duas Fases Estrito (*Strict Two-Phase Locking - 2PL Strict*) para SGBD Multiusuário  
+**Linguagem de Implementação:** Object Pascal (Compilador Free Pascal - `fpc 3.2.2`)  
+**Data de Apresentação:** Outubro / 2026  
+
+---
+
+## 1. Visão Geral e Objetivo
+
+O objetivo deste trabalho é a implementação de um **simulador de escalonador de transações concorrentes** que opera rigorosamente sob o protocolo **Strict 2PL** (*Strict Two-Phase Locking*).
+
+Em um SGBD multiusuário, o escalonador é o componente responsável por receber operações de leitura, escrita e finalização (*commit*) provenientes de múltiplas transações concorrentes e coordenar sua ordem de execução de modo a garantir **Seriabilidade** (*Serializability*) e **Recuperabilidade Estrita** (*Strict Recoverability*), prevenindo anomalias de concorrência como perdas de atualização (*lost updates*), leituras sujas (*dirty reads*) e leituras não repetíveis (*unrepeatable reads*).
+
+O simulador recebe uma **História Inicial (HI)** com a sequência cronológica em que as operações chegam ao escalonador e gera a **História Final (HF)**, na qual as operações são efetivamente executadas passo a passo de acordo com as regras de concessão de bloqueios compartilhados (*Shared / S-lock*), exclusivos (*Exclusive / X-lock*), upgrades de bloqueio, suspensão de transações em *delay*, detecção de impasses (*deadlocks*) via **Grafo de Espera (*Wait-For Graph - WFG*)**, aborto com *rollback* e reinserção ao final da fila da HI.
+
+---
+
+## 2. Características Implementadas e Não Implementadas
+
+### 2.1. Características Implementadas
+
+1. **Protocolo Strict 2PL Rigoroso:**
+   - **Aquisição de Locks:** Concessão automática de *S-lock* antes de leituras ($r_i(x)$) e de *X-lock* antes de escritas ($w_i(x)$).
+   - **Upgrade de Lock ($S \rightarrow X$):** Suporte à elevação de bloqueio compartilhado para exclusivo quando a mesma transação já possui $S(x)$ e solicita $w_i(x)$. O upgrade é concedido de imediato caso a transação seja a única detentora de $S(x)$, ou colocado em espera caso outras transações também detenham $S(x)$.
+   - **Retenção Estrita até Commit/Abort:** Todos os bloqueios exclusivos (e compartilhados) adquiridos por uma transação são mantidos até o instante de seu término ($c_i$ ou $a_i$), garantindo a propriedade *Strict* do protocolo e evitando abortos em cascata.
+   - **Liberação Atômica e Despertar de Espera:** Ao comitar, todos os bloqueios da transação são liberados simultaneamente, e as transações em *delay* aguardando pelos dados liberados são reavaliadas e despertadas em ordem FIFO.
+
+2. **Simulação Fiel da Fila de Execução e Preservação de Ordem Interna:**
+   - Cada transação mantém a ordem estrita de suas próprias instruções. Se uma transação $T_i$ entra em *delay* aguardando por um dado, suas instruções subsequentes que chegarem na HI não passam à frente de sua instrução bloqueada; elas são retidas na fila interna da transação até seu desbloqueio.
+   - O entrelaçamento ocorre entre diferentes transações, conforme permitido pela matriz de compatibilidade de bloqueios.
+
+3. **Detecção Dinâmica de Deadlock (Wait-For Graph - WFG):**
+   - Grafo direcionado em que vértices representam transações ativas e arestas direcionadas $T_i \rightarrow T_j$ indicam que $T_i$ aguarda liberação de recurso detido por $T_j$.
+   - Algoritmo de Busca em Profundidade (DFS) com coloração de 3 estados (Branco/Cinza/Preto) para detecção instantânea de ciclos direcionados (back-edges).
+   - Suporte a ciclos de qualquer tamanho (2 nós, 3 nós ou mais).
+
+4. **Tratamento de Deadlock (Seleção de Vítima, Rollback e Re-escalonamento):**
+   - **Múltiplos Critérios Configuráveis de Seleção de Vítima:**
+     1. *Menor número de operações na HF* (padrão): minimiza trabalho computacional perdido e esforço de rollback.
+     2. *Transação mais jovem* (maior ID / início mais recente): prioriza transações mais antigas (inspirado no princípio *Wait-Die*).
+     3. *Transação mais antiga* (menor ID).
+     4. *Solicitante mais recente*: transação que acabou de emitir a requisição que fechou o ciclo.
+     5. *Menor quantidade de locks detidos*.
+   - **Rollback Fiel de HF:** Todas as operações da transação vítima já presentes na HF são extraídas, mantendo intactas as operações das demais transações.
+   - **Desfazimento no Banco de Dados em Memória (Undo Log):** Variáveis modificadas pela vítima são revertidas para seus valores anteriores.
+   - **Liberação de Locks da Vítima:** Todos os locks retidos pela vítima são liberados, permitindo que a outra transação envolvida no ciclo seja desbloqueada imediatamente.
+   - **Reinserção no Final da HI:** A sequência original completa de operações da transação abortada é reinserida no fim da fila da HI para reiniciar do zero sem perda de instruções.
+
+5. **Banco de Dados em Memória com Undo Log:**
+   - Dados simulados por variáveis nomeadas em memória (`x`, `y`, `z`, `saldo`, etc.).
+   - Suporte a valores iniciais e escrita de valores explícitos (ex: `w1(x, 100)`) ou automáticos e determinísticos.
+   - Undo Log transacional com pilha de alterações $(T_{id}, \text{variável}, \text{valor\_antigo}, \text{valor\_novo})$.
+
+6. **Interface Completa e Modos de Operação:**
+   - **Modo Passo a Passo Interativo:** Visualização a cada operação com tabela de locks, transações ativas/em delay, arestas do WFG, estado das variáveis e HF acumulada.
+   - **Modo Automático Contínuo:** Execução direta até o final com relatório estatístico detalhado.
+   - **Parser Flexível:** Aceita notação tradicional (`r1(x) w1(x) c1`), colchetes (`r1[x]; c1`), parâmetros funcionais (`r(1, x); c(1)`), espaços, tabulações e quebras de linha.
+   - **Carregamento de Arquivos:** Permite carregar arquivos de texto externos com histórias.
+   - **Exportação de Relatórios:** Salva o log completo de execução e o estado final em arquivo texto.
+   - **Bateria Automatizada de Testes:** Suíte de 37 testes unitários e de integração validando todos os cenários.
+
+### 2.2. Características Não Implementadas (Delimitação do Escopo)
+
+- **Persistência em Disco Físico (WAL em Arquivo Binário):** O trabalho simula a execução e o Undo Log em memória RAM conforme explicitamente autorizado nas observações do enunciado ("*O banco de dados a ser utilizado pelas transações (...) pode ser simulado por um conjunto de variáveis em memória (não precisa estar em arquivo)*").
+- **Bloqueio em Múltiplos Níveis de Granularidade (Intention Locks - IS/IX):** Os bloqueios atuam diretamente no nível de item de dado individual (variável), que é a granularidade padrão para avaliação de histórias em sala de aula.
+
+---
+
+## 3. Como Deve Ser a Entrada dos Dados
+
+O simulador oferece três maneiras convenientes de alimentar a História Inicial (HI):
+
+### 3.1. Sintaxe das Operações
+Cada operação possui um identificador de tipo, o número da transação à qual pertence e, opcionalmente, a variável e o valor:
+- **Leitura:** `r<id>(<var>)` ou `r<id>[<var>]` ou `r(<id>, <var>)`
+  - Exemplos: `r1(x)`, `r2(y)`, `r(1, x)`.
+- **Escrita:** `w<id>(<var>)` ou `w<id>(<var>, <valor>)` ou `w<id>[<var>]`
+  - Exemplos: `w1(x)`, `w2(y)`, `w1(x, 150)`.
+  - Se o valor não for fornecido explicitamente, o simulador calcula um novo valor consistente de modo determinístico baseado no ID da transação ($x := x + T_{id} \times 10$).
+- **Commit:** `c<id>` ou `c(<id>)` ou `commit<id>`
+  - Exemplos: `c1`, `c2`, `c(3)`.
+
+Separadores aceitos: espaços em branco, quebras de linha, tabulações, vírgulas ou ponto-e-vírgula.
+
+### 3.2. Formas de Entrada
+1. **Via Linha de Comando:**
+   ```bash
+   # Executar uma história diretamente como string:
+   ./bin/simulador -h "r1(x) r2(y) w1(y) w2(x) c1 c2" --auto
+
+   # Executar a partir de um arquivo texto:
+   ./bin/simulador -f exemplos/cenario4_deadlock_classico.txt --auto
+
+   # Executar um cenário pré-definido (1 a 6):
+   ./bin/simulador -s 4 --auto
+   ```
+2. **Via Menu Interativo no Console:**
+   Ao executar `./bin/simulador`, o usuário tem acesso às opções:
+   - `[1]` Executar cenários pré-configurados;
+   - `[2]` Digitar a história livremente no prompt;
+   - `[3]` Informar o caminho de um arquivo texto.
+
+---
+
+## 4. O Que É Gerado Como Saída de Dados
+
+A saída do programa é apresentada em duas modalidades complementares:
+
+### 4.1. Visualização Passo a Passo da Construção da HF
+Para cada evento avaliado pelo escalonador, o programa exibe um painel completo contendo:
+1. **Cabeçalho do Evento:** Número do passo, tipo de ação (Lock Concedido, Lock Já Detido, Upgrade de Lock, Conflito/Delay, Commit/Unlock, Desbloqueio e Execução, Deadlock Detectado, Abort/Rollback) e justificativa detalhada.
+2. **História Inicial Restante (HI):** As operações que ainda aguardam para ser retiradas da fila.
+3. **História Final da Execução (HF):** A sequência de operações efetivamente concluídas até aquele instante.
+4. **Tabela de Bloqueios (Lock Table):**
+   - Nome de cada item de dado;
+   - Modo de bloqueio atual ($S$ ou $X$);
+   - Transações detentoras (ex: `T1(S), T2(S)`);
+   - Fila FIFO de transações em espera (ex: `T3[X]`).
+5. **Estado das Transações:**
+   - Estado de cada transação (`ATIVA`, `DELAY`, `COMMITTED`, `ABORTADA/REINICIANDO`);
+   - Quantidade de operações concluídas na HF;
+   - Número de vezes reiniciada.
+6. **Grafo de Espera (WFG):** Relações de bloqueio ativas no formato $T_i \rightarrow T_j$, identificando a variável e os modos de lock envolvidos.
+7. **Variáveis do Banco de Dados:** Valores atuais de todas as variáveis em memória RAM.
+
+### 4.2. Relatório Final de Conclusão
+Ao término da execução, é gerado um sumário com:
+- A História Inicial (HI) fornecida;
+- A História Final (HF) completa e serializável construída pelo protocolo 2PL Strict;
+- Estatísticas totais: passos executados, operações na HF, deadlocks detectados e tratados, rollbacks realizados e o critério de vítima aplicado;
+- Estado final de cada variável do banco de dados em memória;
+- Situação final de cada transação (todas finalizadas com `COMMITTED`).
+- Opção para gravar todo o histórico em arquivo texto (`relatorio_execucao.txt`).
+
+---
+
+## 5. Estruturas de Dados Utilizadas
+
+O sistema foi arquitetado de forma modular em Object Pascal, utilizando registros avançados (*advanced records*) e classes para modelar as entidades conceituais do SGBD:
+
+### 5.1. Operações e Histórias (`uTypes.pas`)
+```pascal
+type
+  TOpType = (otRead, otWrite, otCommit, otAbort);
+  TLockMode = (lmNone, lmShared, lmExclusive);
+  TTransactionState = (tsNotStarted, tsActive, tsDelayed, tsCommitted, tsAborted);
+
+  TOperation = record
+    OpType: TOpType;          // Leitura, Escrita, Commit, Abort
+    TxId: Integer;            // ID numérico da transação (ex: 1 para T1)
+    Item: String;             // Variável/Dado (ex: 'x', 'y')
+    Value: Integer;           // Valor associado (para escrita)
+    HasExplicitValue: Boolean;// Indica se o valor foi informado
+    OriginalIndex: Integer;   // Posição original na HI
+    ExecutionIndex: Integer;  // Ordem de execução na HF
+    function ToString(IncludeValue: Boolean = False): String;
+  end;
+
+  THistory = array of TOperation;
+```
+
+### 5.2. Banco de Dados em Memória e Undo Log (`uDatabase.pas`)
+```pascal
+type
+  TDatabaseVariable = record
+    Name: String;             // Nome do dado ('x', 'y', etc.)
+    CurrentValue: Integer;    // Valor atual em memória
+    InitialValue: Integer;    // Valor inicial
+    LastModifiedByTx: Integer;// ID da transação que escreveu por último
+  end;
+
+  TUndoRecord = record
+    TxId: Integer;            // Transação que efetuou a modificação
+    Item: String;             // Variável alterada
+    OldValue: Integer;        // Valor anterior (para restauração)
+    NewValue: Integer;        // Novo valor atribuído
+  end;
+
+  TDatabase = class
+  private
+    FVars: array of TDatabaseVariable;
+    FUndoLog: array of TUndoRecord;
+  public
+    function Read(TxId: Integer; const AName: String): Integer;
+    function Write(TxId: Integer; const AName: String; ANewValue: Integer): Integer;
+    procedure Commit(TxId: Integer);
+    procedure Rollback(TxId: Integer; out RolledBackVars: TStringDynArray);
+  end;
+```
+
+### 5.3. Tabela de Bloqueios (Lock Table) e Concessões (`uLockManager.pas`)
+A tabela de bloqueios mapeia cada recurso/variável aos seus detentores atuais e à fila de requisições pendentes:
+
+```pascal
+type
+  TLockHolder = record
+    TxId: Integer;
+    Mode: TLockMode;          // lmShared (S) ou lmExclusive (X)
+  end;
+
+  TLockWaitRequest = record
+    TxId: Integer;
+    RequestedMode: TLockMode;
+    Op: TOperation;
+    Timestamp: Int64;
+  end;
+
+  TLockTableEntry = record
+    Item: String;                     // Variável protegida
+    Holders: array of TLockHolder;    // Lista de transações com lock concedido
+    WaitQueue: array of TLockWaitRequest; // Fila FIFO de espera
+  end;
+
+  TLockManager = class
+  private
+    FEntries: array of TLockTableEntry;
+  public
+    function RequestLock(...): TLockRequestResult;
+    procedure ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
+    function TryGrantNextWaiter(const Item: String; ...): Boolean;
+  end;
+```
+
+#### Regras da Matriz de Compatibilidade:
+- **S solicitado e Recurso Livre:** Concedido como $S$.
+- **S solicitado e Recurso com $S$ (outras transações):** Concedido como $S$ compartilhado.
+- **S solicitado e Recurso com $X$ (outra transação):** Bloqueado. Entra na fila FIFO do item e transação vai para *delay*.
+- **X solicitado e Recurso Livre:** Concedido como $X$.
+- **X solicitado e Transação já detém $S$:**
+  - Se for a **única** detentora de $S$: Upgrade imediato para $X$.
+  - Se houver outros detentores de $S$: Upgrade bloqueado; transação entra em *delay* aguardando liberação dos demais.
+- **X solicitado e Recurso com qualquer detentor diferente:** Bloqueado. Transação entra em *delay*.
+
+### 5.4. Controle de Transações e Escalonador (`uScheduler.pas`)
+Para cada transação $T_i$, o escalonador mantém um registro de controle:
+```pascal
+type
+  TTransactionControl = record
+    TxId: Integer;
+    State: TTransactionState;      // Ativa, Delay, Committed, Abortada
+    StartOrder: Integer;          // Ordem de chegada para critério de vítima
+    RestartCount: Integer;        // Quantidade de reinícios sofridos
+    OriginalOps: THistory;        // Conjunto original de operações da transação
+    ExecutedOps: THistory;        // Operações da transação presentes na HF
+    DeferredOps: THistory;        // Operações que chegaram enquanto em Delay
+    BlockedOp: TOperation;        // Operação que causou o bloqueio
+    WaitingForItem: String;       // Item de dado em disputa
+    WaitingForMode: TLockMode;    // Modo solicitado
+  end;
+```
+
+---
+
+## 6. Tratamento de Deadlocks
+
+### 6.1. Detecção via Grafo de Espera (Wait-For Graph - WFG)
+Sempre que uma transação $T_i$ solicita um bloqueio sobre um dado $x$ detido por uma ou mais transações $T_j$ com modos incompatíveis:
+1. $T_i$ é colocada no estado `tsDelayed`.
+2. Para cada transação detentora conflitante $T_j$, é inserida uma aresta direcionada $T_i \rightarrow T_j$ no WFG.
+3. O detector de deadlocks executa o algoritmo DFS com coloração de 3 estados a partir dos nós do grafo:
+   - Se uma aresta direciona para um vértice com estado **Cinza** (ativo na pilha de recursão atual), um ciclo é imediatamente diagnosticado.
+   - O caminho exato do ciclo é extraído (ex: $T_1 \rightarrow T_2 \rightarrow T_1$ ou $T_1 \rightarrow T_2 \rightarrow T_3 \rightarrow T_1$).
+
+### 6.2. Critérios de Escolha da Vítima
+Uma vez detectado o ciclo, uma das transações pertencentes a ele é selecionada como vítima para ser abortada. O simulador disponibiliza 5 critérios objetivos:
+1. **Menor número de operações na HF (`vcFewestOpsInHF` - Padrão):**
+   Conta quantas operações daquela transação já haviam sido executadas e inseridas na HF. A transação com menor progresso é abortada, minimizando o trabalho computacional perdido e o impacto do rollback. Em caso de empate, desempata pela mais jovem.
+2. **Transação mais jovem (`vcYoungestTx`):**
+   Prioriza as transações mais antigas do sistema, abortando a que iniciou mais recentemente (princípio similar ao *Wait-Die*).
+3. **Transação mais antiga (`vcOldestTx`):**
+   Seleciona a transação com menor ordem de início.
+4. **Solicitante mais recente (`vcMostRecentRequester`):**
+   Seleciona a transação cuja solicitação de lock provocou o fechamento do ciclo.
+5. **Menor quantidade de locks detidos (`vcFewestLocksHeld`):**
+   Seleciona a transação que retém o menor número de recursos na tabela de locks.
+
+### 6.3. Procedimento de Aborto, Rollback e Re-escalonamento
+Ao definir a vítima $T_v$:
+```mermaid
+graph TD
+    A[Ciclo Detectado no WFG] --> B[Seleção da Vítima Tv]
+    B --> C[Rollback no BD via Undo Log]
+    C --> D[Remoção das operações de Tv da HF]
+    D --> E[Liberação de todos os Locks de Tv]
+    E --> F[Remoção de Tv do WFG]
+    F --> G[Reinserção da sequência original de Tv no fim da HI]
+    G --> H[Desbloqueio de outras transações que esperavam por Tv]
+```
+1. **Rollback no Banco de Dados:** O Undo Log é percorrido em ordem inversa para restaurar os valores que as variáveis possuíam antes das escritas efetuadas por $T_v$.
+2. **Expurgo da HF:** Todas as operações pertencentes a $T_v$ já inseridas na HF são removidas, preservando intacta a sequência das operações das outras transações.
+3. **Liberação de Bloqueios:** Todos os locks (S e X) detidos por $T_v$ são liberados imediatamente na Tabela de Bloqueios.
+4. **Limpeza do Grafo:** Todas as arestas de entrada e de saída associadas a $T_v$ são eliminadas do WFG.
+5. **Re-escalonamento ao Final da HI:** Qualquer operação pendente de $T_v$ que estivesse aguardando na fila da HI é removida para evitar duplicações, e a sequência original integral das operações de $T_v$ (desde sua primeira operação até seu commit) é apensada ao final da HI. O estado de $T_v$ é resetado para `tsNotStarted` e seu contador de reinícios é incrementado.
+6. **Desbloqueio dos Demais Participantes:** Com a liberação dos locks de $T_v$, as transações que estavam bloqueadas aguardando esses recursos (incluindo a outra participante do deadlock) são despertadas, recebem seus locks, executam suas operações bloqueadas e prosseguem para a HF.
+
+---
+
+## 7. Roteiro de Compilação e Execução
+
+### 7.1. Pré-requisitos
+- Sistema Operacional Linux / macOS / Windows
+- Compilador Free Pascal (`fpc` versão 3.2.0 ou superior)
+- Utilitário `make` (opcional, para compilação via Makefile)
+
+### 7.2. Compilação
+No terminal, na raiz do repositório:
+```bash
+# Compilar o simulador e a suíte de testes:
+make
+
+# Ou compilar diretamente com o fpc:
+fpc -Mobjfpc -Sh -O2 -Fusrc src/simulador.pas -obin/simulador
+fpc -Mobjfpc -Sh -O2 -Fusrc tests/test_suite.pas -obin/test_suite
+```
+
+### 7.3. Execução dos Testes Automatizados
+```bash
+make test
+# Ou:
+./bin/test_suite
+```
+*Resultado:* Todos os 37 testes unitários e de integração são executados e validados automaticamente.
+
+### 7.4. Execução Interativa do Simulador
+```bash
+make run
+# Ou:
+./bin/simulador
+```
+
+---
+
+## 8. Conclusão
+
+A implementação apresentada atende com completude a todos os requisitos teóricos e práticos estipulados para o simulador de escalonamento 2PL Strict:
+- As histórias são consumidas na ordem de chegada e reorganizadas estritamente conforme a disciplina de bloqueios e compatibilidade de modos.
+- A construção passo a passo da História Final (HF) permite a verificação visual imediata do estado das transações, locks concedidos, filas de espera e valores de dados.
+- O tratamento de deadlocks opera de maneira transparente e matematicamente fundamentada por meio do Grafo de Espera e algoritmos de busca em grafos, garantindo a recuperação consistente do banco de dados e a reexecução bem-sucedida de todas as transações até o commit final.

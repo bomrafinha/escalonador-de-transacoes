@@ -1,0 +1,307 @@
+{=============================================================================
+  Programa de Testes: test_suite
+  Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
+  Descrição: Bateria automatizada de testes unitários e de integração para
+             validação de todas as propriedades e requisitos do trabalho.
+=============================================================================}
+program test_suite;
+
+{$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
+
+uses
+  SysUtils, Classes,
+  uTypes, uDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler;
+
+var
+  TotalTests: Integer = 0;
+  PassedTests: Integer = 0;
+  FailedTests: Integer = 0;
+
+procedure AssertTrue(Condition: Boolean; const TestName: String; const Details: String = '');
+begin
+  Inc(TotalTests);
+  if Condition then
+  begin
+    Inc(PassedTests);
+    WriteLn('  [PASS] ', TestName);
+  end
+  else
+  begin
+    Inc(FailedTests);
+    WriteLn('  [FAIL] ', TestName);
+    if Details <> '' then
+      WriteLn('         Detalhes: ', Details);
+  end;
+end;
+
+procedure TestParser;
+var
+  res: TParseResult;
+begin
+  WriteLn('--- Teste 1: Parser de Histórias ---');
+
+  // Formato compacto
+  res := THistoryParser.ParseHistory('r1(x) w1(x) c1');
+  AssertTrue(res.Success, 'Parser formato compacto r1(x) w1(x) c1');
+  AssertTrue(Length(res.History) = 3, 'Quantidade de operações = 3');
+  AssertTrue(res.History[0].OpType = otRead, 'Primeira op é Leitura');
+  AssertTrue(res.History[0].Item = 'x', 'Item de leitura é x');
+  AssertTrue(res.History[1].OpType = otWrite, 'Segunda op é Escrita');
+  AssertTrue(res.History[2].OpType = otCommit, 'Terceira op é Commit');
+
+  // Formato com colchetes e vírgula
+  res := THistoryParser.ParseHistory('r1[x]; w1[x, 50]; c1');
+  AssertTrue(res.Success, 'Parser formato colchetes com ponto-e-vírgula');
+  AssertTrue(res.History[1].HasExplicitValue and (res.History[1].Value = 50),
+    'Valor explícito 50 capturado na escrita');
+
+  // Formato funcional r(1, x)
+  res := THistoryParser.ParseHistory('r(1, x) w(1, x) c(1)');
+  AssertTrue(res.Success, 'Parser formato funcional r(1, x)');
+  AssertTrue((res.History[0].TxId = 1) and (res.History[0].Item = 'x'),
+    'Parâmetros transação e item identificados');
+end;
+
+procedure TestSerialExecution;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 2: Execução Serial Sem Conflitos ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    res := THistoryParser.ParseHistory('r1(x) w1(x) c1 r2(y) w2(y) c2');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação finalizou com sucesso');
+    AssertTrue(sched.DeadlocksResolved = 0, 'Zero deadlocks detectados');
+    AssertTrue(Length(sched.GetSnapshot.FinalHistory) = 6, 'HF contém todas as 6 operações');
+    AssertTrue(sched.GetHFString = 'r1(x) w1(x) c1 r2(y) w2(y) c2', 'Ordem da HF preservada');
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestSharedLocks;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 3: Múltiplas Leituras Compartilhadas (S-Lock) ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    // 3 transações leem o mesmo item 'x' concorrentemente
+    res := THistoryParser.ParseHistory('r1(x) r2(x) r3(x) c1 c2 c3');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação de leituras simultâneas finalizou');
+    AssertTrue(sched.DeadlocksResolved = 0, 'Zero deadlocks');
+    AssertTrue(sched.GetHFString = 'r1(x) r2(x) r3(x) c1 c2 c3', 'Todas as leituras foram executadas sem atraso');
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestDelayAndStrictCommitRelease;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 4: Conflito, Delay e Liberação no Commit (Strict 2PL) ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    // T1 escreve em x; T2 tenta ler x e deve entrar em DELAY até c1
+    res := THistoryParser.ParseHistory('w1(x) r2(x) c1 c2');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação finalizou');
+    AssertTrue(sched.DeadlocksResolved = 0, 'Zero deadlocks');
+    // Em 2PL Strict, r2(x) só pode executar após c1 liberar o lock de x
+    AssertTrue(sched.GetHFString = 'w1(x) c1 r2(x) c2',
+      'Ordem da HF reflete delay e desobstrução no commit: w1(x) c1 r2(x) c2',
+      Format('Obtido: %s', [sched.GetHFString]));
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestLockUpgrade;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 5: Upgrade de Lock (S -> X) ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    // T1 lê x (S-lock) e depois escreve em x (upgrade para X-lock)
+    res := THistoryParser.ParseHistory('r1(x) w1(x) c1');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação finalizou');
+    AssertTrue(sched.GetHFString = 'r1(x) w1(x) c1', 'Upgrade concedido e HF correta');
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestClassicDeadlock2Tx;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 6: Deadlock Clássico (Ciclo de 2 Transações) ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    // HI com deadlock clássico: T1 detém x e espera y; T2 detém y e espera x
+    res := THistoryParser.ParseHistory('r1(x) r2(y) w1(y) w2(x) c1 c2');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação com deadlock finalizou completamente');
+    AssertTrue(sched.DeadlocksResolved >= 1, 'Deadlock foi detectado e tratado com sucesso');
+    AssertTrue(sched.TotalRollbacks >= 1, 'Rollback da vítima executado');
+    // Ambas as transações devem comitar na HF final
+    AssertTrue(Pos('c1', sched.GetHFString) > 0, 'c1 está presente na HF final');
+    AssertTrue(Pos('c2', sched.GetHFString) > 0, 'c2 está presente na HF final');
+    WriteLn('       HF construída: ', sched.GetHFString);
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestDeadlockCycle3Tx;
+var
+  db: TDatabase;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sched: TStrict2PLScheduler;
+  res: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 7: Deadlock com Ciclo de 3 Transações (T1 -> T2 -> T3 -> T1) ---');
+  db := TDatabase.Create;
+  lm := TLockManager.Create;
+  wfg := TWaitForGraph.Create;
+  sched := TStrict2PLScheduler.Create(db, lm, wfg);
+  try
+    // T1 detém x e espera y; T2 detém y e espera z; T3 detém z e espera x
+    res := THistoryParser.ParseHistory('r1(x) r2(y) r3(z) w1(y) w2(z) w3(x) c1 c2 c3');
+    sched.LoadHistory(res.History);
+    sched.RunToEnd;
+
+    AssertTrue(sched.IsFinished, 'Simulação de deadlock de 3 transações finalizou');
+    AssertTrue(sched.DeadlocksResolved >= 1, 'Ciclo de 3 nós detectado e tratado');
+    AssertTrue(Pos('c1', sched.GetHFString) > 0, 'T1 comitou');
+    AssertTrue(Pos('c2', sched.GetHFString) > 0, 'T2 comitou');
+    AssertTrue(Pos('c3', sched.GetHFString) > 0, 'T3 comitou');
+    WriteLn('       HF construída: ', sched.GetHFString);
+  finally
+    sched.Free;
+    wfg.Free;
+    lm.Free;
+    db.Free;
+  end;
+end;
+
+procedure TestDatabaseRollback;
+var
+  db: TDatabase;
+  rolledBack: TStringDynArray;
+begin
+  WriteLn(sLineBreak + '--- Teste 8: Rollback e Undo Log no Banco de Dados ---');
+  db := TDatabase.Create;
+  try
+    db.EnsureVariable('saldo', 100);
+    AssertTrue(db.GetValue('saldo') = 100, 'Valor inicial configurado para 100');
+
+    // T1 altera saldo para 250
+    db.Write(1, 'saldo', 250);
+    AssertTrue(db.GetValue('saldo') = 250, 'Valor após escrita de T1 é 250');
+
+    // T1 aborta: deve reverter para 100
+    db.Rollback(1, rolledBack);
+    AssertTrue(db.GetValue('saldo') = 100, 'Valor após rollback retornou para 100');
+    AssertTrue(Length(rolledBack) = 1, 'Undo log registrou 1 reversão');
+
+    // T2 escreve e comita: valor deve persistir
+    db.Write(2, 'saldo', 500);
+    db.Commit(2);
+    AssertTrue(db.GetValue('saldo') = 500, 'Valor após commit de T2 é 500');
+  finally
+    db.Free;
+  end;
+end;
+
+begin
+  WriteLn('=============================================================================');
+  WriteLn('  BATERIA DE TESTES AUTOMATIZADOS - ESCALONADOR 2PL STRICT (SGBD)');
+  WriteLn('=============================================================================');
+
+  TestParser;
+  TestSerialExecution;
+  TestSharedLocks;
+  TestDelayAndStrictCommitRelease;
+  TestLockUpgrade;
+  TestClassicDeadlock2Tx;
+  TestDeadlockCycle3Tx;
+  TestDatabaseRollback;
+
+  WriteLn(sLineBreak + '=============================================================================');
+  WriteLn(Format('  RESULTADO: %d/%d testes passaram (%d falhas)',
+    [PassedTests, TotalTests, FailedTests]));
+  WriteLn('=============================================================================');
+
+  if FailedTests > 0 then
+    Halt(1)
+  else
+    Halt(0);
+end.

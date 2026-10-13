@@ -1,0 +1,475 @@
+{=============================================================================
+  Unidade: uUI
+  Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
+  Descrição: Interface de usuário para terminal com suporte a cores ANSI,
+             tabelas formatadas, visualização passo a passo da construção da HF,
+             exibição da Tabela de Locks, Grafo de Espera (WFG) e resumo final.
+=============================================================================}
+unit uUI;
+
+{$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
+
+interface
+
+uses
+  SysUtils, Classes, uTypes, uScheduler;
+
+type
+  { Cores ANSI para Terminal }
+  TANSIColor = (
+    acReset,
+    acBold,
+    acDim,
+    acRed,
+    acGreen,
+    acYellow,
+    acBlue,
+    acMagenta,
+    acCyan,
+    acWhite,
+    acBrightRed,
+    acBrightGreen,
+    acBrightYellow,
+    acBrightCyan,
+    acBrightWhite,
+    acBgBlue,
+    acBgDarkGray
+  );
+
+  { Classe de Interface com o Usuário }
+  TConsoleUI = class
+  private
+    class var FUseColors: Boolean;
+    class function ColorCode(Color: TANSIColor): String;
+  public
+    class constructor CreateClass;
+
+    class property UseColors: Boolean read FUseColors write FUseColors;
+
+    { Métodos de colorização e formatação }
+    class function Colorize(const Text: String; Color: TANSIColor): String;
+    class function Bold(const Text: String): String;
+    class procedure PrintLine(Len: Integer = 78; Ch: Char = '=');
+    class procedure ClearScreen;
+
+    { Telas e Menus }
+    class procedure PrintBanner;
+    class procedure PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion);
+    class procedure PrintCriterionMenu(CurrentCriterion: TVictimCriterion);
+    class procedure PrintScenariosMenu;
+
+    { Renderização do Passo a Passo }
+    class procedure RenderStep(const StepLog: TStepLogEntry; const Snap: TSchedulerSnapshot);
+    class function PromptStepNavigation: Char;
+
+    { Relatórios e Resumos }
+    class procedure RenderFinalSummary(Scheduler: TStrict2PLScheduler);
+    class procedure SaveReportToFile(const FilePath: String; Scheduler: TStrict2PLScheduler);
+  end;
+
+implementation
+
+class constructor TConsoleUI.CreateClass;
+begin
+  FUseColors := True;
+end;
+
+class function TConsoleUI.ColorCode(Color: TANSIColor): String;
+begin
+  if not FUseColors then Exit('');
+
+  case Color of
+    acReset:        Result := #27'[0m';
+    acBold:         Result := #27'[1m';
+    acDim:          Result := #27'[2m';
+    acRed:          Result := #27'[31m';
+    acGreen:        Result := #27'[32m';
+    acYellow:       Result := #27'[33m';
+    acBlue:         Result := #27'[34m';
+    acMagenta:      Result := #27'[35m';
+    acCyan:         Result := #27'[36m';
+    acWhite:        Result := #27'[37m';
+    acBrightRed:    Result := #27'[91m';
+    acBrightGreen:  Result := #27'[92m';
+    acBrightYellow: Result := #27'[93m';
+    acBrightCyan:   Result := #27'[96m';
+    acBrightWhite:  Result := #27'[97m';
+    acBgBlue:       Result := #27'[44m';
+    acBgDarkGray:   Result := #27'[100m';
+  end;
+end;
+
+class function TConsoleUI.Colorize(const Text: String; Color: TANSIColor): String;
+begin
+  if not FUseColors then
+    Result := Text
+  else
+    Result := ColorCode(Color) + Text + ColorCode(acReset);
+end;
+
+class function TConsoleUI.Bold(const Text: String): String;
+begin
+  if not FUseColors then
+    Result := Text
+  else
+    Result := ColorCode(acBold) + Text + ColorCode(acReset);
+end;
+
+class procedure TConsoleUI.PrintLine(Len: Integer; Ch: Char);
+begin
+  WriteLn(StringOfChar(Ch, Len));
+end;
+
+class procedure TConsoleUI.ClearScreen;
+begin
+  if FUseColors then
+    Write(#27'[2J'#27'[H');
+end;
+
+class procedure TConsoleUI.PrintBanner;
+begin
+  WriteLn(Colorize('╔════════════════════════════════════════════════════════════════════════════╗', acBrightCyan));
+  WriteLn(Colorize('║         SIMULADOR DE ESCALONADOR DE TRANSAÇÕES - 2PL STRICT (SGBD)         ║', acBrightWhite));
+  WriteLn(Colorize('║               Controle de Concorrência e Tratamento de Deadlocks           ║', acCyan));
+  WriteLn(Colorize('╚════════════════════════════════════════════════════════════════════════════╝', acBrightCyan));
+end;
+
+class procedure TConsoleUI.PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion);
+var
+  modeStr: String;
+begin
+  PrintBanner;
+  WriteLn;
+  WriteLn(Bold('  CONFIGURAÇÕES ATUAIS:'));
+  if StepByStepMode then
+    modeStr := Colorize('PASSO A PASSO (Interativo)', acBrightYellow)
+  else
+    modeStr := Colorize('AUTOMÁTICO (Direto)', acBrightGreen);
+
+  WriteLn('    • Modo de Execução: ', modeStr);
+  WriteLn('    • Critério de Vítima (Deadlock): ', Colorize(VictimCriterionToStr(Criterion), acBrightCyan));
+  WriteLn;
+  WriteLn(Bold('  MENU PRINCIPAL:'));
+  WriteLn('    [1] Executar Cenário Pré-definido (Exemplos Prontos)');
+  WriteLn('    [2] Digitar História Inicial (HI) manualmente');
+  WriteLn('    [3] Carregar História Inicial (HI) de arquivo texto');
+  WriteLn('    [4] Alternar Modo de Execução (Passo a Passo / Automático)');
+  WriteLn('    [5] Alterar Critério de Escolha da Vítima de Deadlock');
+  WriteLn('    [6] Executar Bateria de Testes Automatizados (37 testes)');
+  WriteLn('    [0] Sair');
+  WriteLn;
+  PrintLine(78, '-');
+  Write(Bold('  Escolha uma opção [0-6]: '));
+end;
+
+class procedure TConsoleUI.PrintCriterionMenu(CurrentCriterion: TVictimCriterion);
+var
+  c: TVictimCriterion;
+  mark: String;
+begin
+  ClearScreen;
+  PrintBanner;
+  WriteLn;
+  WriteLn(Bold('  SELEÇÃO DO CRITÉRIO DE ESCOLHA DA VÍTIMA DE DEADLOCK:'));
+  WriteLn;
+
+  for c := Low(TVictimCriterion) to High(TVictimCriterion) do
+  begin
+    if c = CurrentCriterion then
+      mark := Colorize('[* ATIVO] ', acBrightGreen)
+    else
+      mark := '          ';
+
+    WriteLn(Format('    [%d] %s%s', [Ord(c) + 1, mark, Bold(VictimCriterionToStr(c))]));
+    WriteLn(Colorize('        ' + VictimCriterionDescription(c), acDim));
+    WriteLn;
+  end;
+
+  PrintLine(78, '-');
+  Write(Bold('  Selecione o critério [1-5] ou [0] para manter: '));
+end;
+
+class procedure TConsoleUI.PrintScenariosMenu;
+begin
+  ClearScreen;
+  PrintBanner;
+  WriteLn;
+  WriteLn(Bold('  CENÁRIOS PRÉ-DEFINIDOS DE TESTE:'));
+  WriteLn;
+  WriteLn('    [1] Execução Serial Sem Conflitos (T1 e T2 independentes)');
+  WriteLn('        HI: r1(x) w1(x) c1 r2(y) w2(y) c2');
+  WriteLn;
+  WriteLn('    [2] Conflito, Delay e Liberação em Commit (Strict 2PL)');
+  WriteLn('        HI: w1(x) r2(x) c1 c2');
+  WriteLn;
+  WriteLn('    [3] Upgrade de Lock (S -> X com verificação de exclusividade)');
+  WriteLn('        HI: r1(x) r2(y) w1(x) c1 c2');
+  WriteLn;
+  WriteLn('    [4] Deadlock Clássico 2x2 (Ciclo T1 -> T2 -> T1 com Rollback e Reinício)');
+  WriteLn('        HI: r1(x) r2(y) w1(y) w2(x) c1 c2');
+  WriteLn;
+  WriteLn('    [5] Deadlock em Ciclo de 3 Transações (T1 -> T2 -> T3 -> T1)');
+  WriteLn('        HI: r1(x) r2(y) r3(z) w1(y) w2(z) w3(x) c1 c2 c3');
+  WriteLn;
+  WriteLn('    [6] Múltiplas Leituras Concorrentes (S-Lock compartilhado sem delay)');
+  WriteLn('        HI: r1(x) r2(x) r3(x) w1(y) c1 c2 c3');
+  WriteLn;
+  WriteLn('    [0] Voltar ao Menu Principal');
+  WriteLn;
+  PrintLine(78, '-');
+  Write(Bold('  Escolha um cenário [0-6]: '));
+end;
+
+class procedure TConsoleUI.RenderStep(const StepLog: TStepLogEntry; const Snap: TSchedulerSnapshot);
+var
+  i: Integer;
+  tagColor: TANSIColor;
+  tagText: String;
+  stateColor: TANSIColor;
+  txStateStr: String;
+begin
+  PrintLine(78, '=');
+
+  // Identificação do tipo de evento por cores vibrantes
+  case StepLog.Kind of
+    sakLockGrantedAndExecuted:
+    begin
+      tagColor := acBrightGreen;
+      tagText := '[LOCK CONCEDIDO]';
+    end;
+    sakLockAlreadyHeld:
+    begin
+      tagColor := acGreen;
+      tagText := '[LOCK JÁ DETIDO]';
+    end;
+    sakLockUpgradeGranted:
+    begin
+      tagColor := acBrightCyan;
+      tagText := '[UPGRADE DE LOCK]';
+    end;
+    sakDelayConflict:
+    begin
+      tagColor := acBrightYellow;
+      tagText := '[CONFLITO -> DELAY]';
+    end;
+    sakDelayQueueSubsequent:
+    begin
+      tagColor := acYellow;
+      tagText := '[OPER. RETIDA EM DELAY]';
+    end;
+    sakCommitAndRelease:
+    begin
+      tagColor := acBrightGreen;
+      tagText := '[COMMIT & UNLOCK]';
+    end;
+    sakWakeUpAndExecute:
+    begin
+      tagColor := acBrightCyan;
+      tagText := '[DESBLOQUEADA & EXEC]';
+    end;
+    sakDeadlockDetected:
+    begin
+      tagColor := acBrightRed;
+      tagText := '[DEADLOCK DETECTADO]';
+    end;
+    sakVictimAbortedAndRolled:
+    begin
+      tagColor := acMagenta;
+      tagText := '[ABORT & ROLLBACK]';
+    end;
+    sakSimulationFinished:
+    begin
+      tagColor := acBrightWhite;
+      tagText := '[CONCLUÍDO]';
+    end;
+  end;
+
+  WriteLn(Format(' %s Passo %d: %s',
+    [Colorize(tagText, tagColor), StepLog.StepNumber, Bold(StepLog.Message)]));
+
+  if StepLog.Details <> '' then
+    WriteLn(Colorize('   Detalhe: ' + StepLog.Details, acDim));
+
+  PrintLine(78, '-');
+
+  // História Inicial Restante
+  WriteLn(Bold(' 📥 HISTÓRIA INICIAL RESTANTE (HI):'));
+  if Length(Snap.InitialHistoryRemaining) > 0 then
+    WriteLn('   ', Colorize(HistoryToString(Snap.InitialHistoryRemaining), acBrightYellow))
+  else
+    WriteLn('   ', Colorize('(Fila HI vazia - todas as operações foram retiradas)', acDim));
+
+  WriteLn;
+
+  // História Final Construída até agora
+  WriteLn(Bold(' 📤 HISTÓRIA FINAL DA EXECUÇÃO (HF construída até o momento):'));
+  if Length(Snap.FinalHistory) > 0 then
+    WriteLn('   ', Colorize(HistoryToString(Snap.FinalHistory, True), acBrightCyan))
+  else
+    WriteLn('   ', Colorize('(HF vazia - nenhuma operação concluída ainda)', acDim));
+
+  WriteLn;
+
+  // Tabela de Locks
+  WriteLn(Bold(' 🔒 TABELA DE BLOQUEIOS (LOCK TABLE - Strict 2PL):'));
+  WriteLn(Snap.FormattedLockTable);
+
+  WriteLn;
+
+  // Estado das Transações
+  WriteLn(Bold(' 👥 ESTADO DAS TRANSAÇÕES:'));
+  for i := 0 to High(Snap.Transactions) do
+  begin
+    case Snap.Transactions[i].State of
+      tsActive:
+      begin
+        stateColor := acBrightGreen;
+        txStateStr := 'ATIVA';
+      end;
+      tsDelayed:
+      begin
+        stateColor := acBrightYellow;
+        txStateStr := Format('DELAY (Aguardando %s em "%s")',
+          [LockModeToStr(Snap.Transactions[i].WaitingForMode),
+           Snap.Transactions[i].WaitingForItem]);
+      end;
+      tsCommitted:
+      begin
+        stateColor := acGreen;
+        txStateStr := 'COMMITTED (Finalizada)';
+      end;
+      tsAborted:
+      begin
+        stateColor := acMagenta;
+        txStateStr := 'ABORTADA (Reiniciando)';
+      end;
+      tsNotStarted:
+      begin
+        stateColor := acDim;
+        txStateStr := 'NÃO INICIADA';
+      end;
+    end;
+
+    WriteLn(Format('   • T%-2d : %s | Ops na HF: %d | Reinícios: %d',
+      [Snap.Transactions[i].TxId,
+       Colorize(txStateStr, stateColor),
+       Length(Snap.Transactions[i].ExecutedOps),
+       Snap.Transactions[i].RestartCount]));
+  end;
+
+  WriteLn;
+
+  // Grafo de Espera
+  WriteLn(Bold(' 🕸️  GRAFO DE ESPERA (Wait-For Graph - WFG):'));
+  WriteLn(Snap.FormattedWFG);
+
+  WriteLn;
+
+  // Banco de Dados em Memória
+  WriteLn(Bold(' 💾 VARIÁVEIS NO BANCO DE DADOS EM MEMÓRIA:'));
+  WriteLn('   ', Colorize(Snap.FormattedDatabase, acBrightWhite));
+  PrintLine(78, '=');
+end;
+
+class function TConsoleUI.PromptStepNavigation: Char;
+var
+  inputStr: String;
+begin
+  Write(Bold(' [ENTER] Próximo passo | [C] Continuar direto | [Q] Cancelar: '));
+  ReadLn(inputStr);
+  inputStr := UpperCase(Trim(inputStr));
+  if inputStr = '' then
+    Result := #13
+  else
+    Result := inputStr[1];
+end;
+
+class procedure TConsoleUI.RenderFinalSummary(Scheduler: TStrict2PLScheduler);
+var
+  snap: TSchedulerSnapshot;
+  i: Integer;
+begin
+  snap := Scheduler.GetSnapshot;
+
+  WriteLn;
+  PrintLine(78, '=');
+  WriteLn(Colorize('                      RELATÓRIO FINAL DA EXECUÇÃO', acBrightCyan));
+  PrintLine(78, '=');
+  WriteLn;
+  WriteLn(Bold('  • História Inicial (HI) fornecida:'));
+  WriteLn('    ', Colorize(Scheduler.GetOriginalHIString, acBrightYellow));
+  WriteLn;
+  WriteLn(Bold('  • História Final (HF) gerada pelo Escalonador Strict 2PL:'));
+  WriteLn('    ', Colorize(Scheduler.GetHFString(True), acBrightCyan));
+  WriteLn;
+  WriteLn(Bold('  • Estatísticas da Simulação:'));
+  WriteLn(Format('    - Total de Passos Executados:  %d', [snap.StepCount]));
+  WriteLn(Format('    - Operações Concluídas na HF:  %d', [Length(snap.FinalHistory)]));
+  WriteLn(Format('    - Deadlocks Detectados:        %d', [snap.DeadlocksResolved]));
+  WriteLn(Format('    - Rollbacks de Vítimas:        %d', [snap.TotalRollbacks]));
+  WriteLn(Format('    - Critério de Vítima Utilizado:%s', [VictimCriterionToStr(Scheduler.VictimCriterion)]));
+  WriteLn;
+  WriteLn(Bold('  • Estado Final das Variáveis no Banco de Dados:'));
+  WriteLn('    ', Colorize(snap.FormattedDatabase, acBrightWhite));
+  WriteLn;
+  WriteLn(Bold('  • Transações Participantes:'));
+  for i := 0 to High(snap.Transactions) do
+  begin
+    WriteLn(Format('    - T%d: %s | Operações executadas: %d | Vezes reiniciada: %d',
+      [snap.Transactions[i].TxId,
+       Colorize(TxStateToStr(snap.Transactions[i].State), acBrightGreen),
+       Length(snap.Transactions[i].ExecutedOps),
+       snap.Transactions[i].RestartCount]));
+  end;
+  WriteLn;
+  PrintLine(78, '=');
+end;
+
+class procedure TConsoleUI.SaveReportToFile(const FilePath: String; Scheduler: TStrict2PLScheduler);
+var
+  f: TextFile;
+  snap: TSchedulerSnapshot;
+  i: Integer;
+begin
+  snap := Scheduler.GetSnapshot;
+  AssignFile(f, FilePath);
+  Rewrite(f);
+  try
+    WriteLn(f, '=============================================================================');
+    WriteLn(f, '     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL');
+    WriteLn(f, '=============================================================================');
+    WriteLn(f, 'Data/Hora: ', DateTimeToStr(Now));
+    WriteLn(f, 'Critério de Vítima para Deadlock: ', VictimCriterionToStr(Scheduler.VictimCriterion));
+    WriteLn(f);
+    WriteLn(f, 'HISTÓRIA INICIAL (HI):');
+    WriteLn(f, '  ', Scheduler.GetOriginalHIString);
+    WriteLn(f);
+    WriteLn(f, 'HISTÓRIA FINAL DE EXECUÇÃO (HF):');
+    WriteLn(f, '  ', Scheduler.GetHFString(True));
+    WriteLn(f);
+    WriteLn(f, 'ESTATÍSTICAS:');
+    WriteLn(f, Format('  Total de Passos:        %d', [snap.StepCount]));
+    WriteLn(f, Format('  Operações na HF:        %d', [Length(snap.FinalHistory)]));
+    WriteLn(f, Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
+    WriteLn(f, Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
+    WriteLn(f);
+    WriteLn(f, 'ESTADO FINAL DO BANCO DE DADOS:');
+    WriteLn(f, '  ', snap.FormattedDatabase);
+    WriteLn(f);
+    WriteLn(f, 'LOG DE PASSOS DETALHADOS:');
+    for i := 0 to High(Scheduler.LogEntries) do
+    begin
+      WriteLn(f, Format('[Passo %3d] %s', [Scheduler.LogEntries[i].StepNumber, Scheduler.LogEntries[i].Message]));
+      if Scheduler.LogEntries[i].Details <> '' then
+        WriteLn(f, Format('            Detalhe: %s', [Scheduler.LogEntries[i].Details]));
+    end;
+    WriteLn(f);
+    WriteLn(f, '=============================================================================');
+    WriteLn(f, 'Fim do Relatório.');
+  finally
+    CloseFile(f);
+  end;
+end;
+
+end.

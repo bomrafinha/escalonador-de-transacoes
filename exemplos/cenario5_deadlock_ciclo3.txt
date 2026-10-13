@@ -1,0 +1,9 @@
+# Cenário 5: Deadlock em Ciclo de 3 Transações (T1 -> T2 -> T3 -> T1)
+# T1 lê x (S(x)), T2 lê y (S(y)), T3 lê z (S(z)).
+# T1 tenta escrever em y (bloqueia aguardando T2).
+# T2 tenta escrever em z (bloqueia aguardando T3).
+# T3 tenta escrever em x (bloqueia aguardando T1).
+# CICLO: T1 -> T2 -> T3 -> T1.
+# O escalonador detecta o ciclo de 3 transações e aborta uma vítima, permitindo
+# que as demais concluam e a vítima seja reiniciada posteriormente com sucesso.
+r1(x) r2(y) r3(z) w1(y) w2(z) w3(x) c1 c2 c3

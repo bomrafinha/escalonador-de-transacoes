@@ -1,0 +1,10 @@
+# Cenário 4: Deadlock Clássico (Ciclo de 2 Transações)
+# T1 lê x (obtém S(x)).
+# T2 lê y (obtém S(y)).
+# T1 tenta escrever em y -> bloqueia (T1 espera por T2).
+# T2 tenta escrever em x -> bloqueia (T2 espera por T1).
+# CICLO DETECTADO NO WFG: T1 -> T2 -> T1 (DEADLOCK).
+# O simulador escolhe uma vítima (critério configurável, ex: menor número de ops na HF),
+# aborta a vítima, desfaz operações da HF, reverte escritas no BD (Undo),
+# libera seus locks e reinicia a vítima no final da HI.
+r1(x) r2(y) w1(y) w2(x) c1 c2

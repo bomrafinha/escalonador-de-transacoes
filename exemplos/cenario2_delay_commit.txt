@@ -1,0 +1,7 @@
+# Cenário 2: Conflito, Delay e Liberação em Commit (Strict 2PL)
+# T1 adquire lock exclusivo X em x.
+# T2 tenta ler x e entra em DELAY devido à incompatibilidade (X vs S).
+# T1 realiza commit (c1), liberando o lock X em x.
+# T2 é retirada do DELAY e executa r2(x) e depois c2.
+# HF Esperada: w1(x) c1 r2(x) c2
+w1(x) r2(x) c1 c2

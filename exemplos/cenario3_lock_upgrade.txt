@@ -1,0 +1,7 @@
+# Cenário 3: Upgrade de Lock (S -> X)
+# T1 adquire lock compartilhado S em x com r1(x).
+# T2 adquire lock compartilhado S em y com r2(y).
+# T1 solicita lock exclusivo em x com w1(x). Como T1 é a única detentora de S em x,
+# o escalonador concede upgrade imediato de S para X.
+# Ambas as transações comitam com sucesso.
+r1(x) r2(y) w1(x) c1 c2
