@@ -1,0 +1,1 @@
+# escalonador-de-transa-es
