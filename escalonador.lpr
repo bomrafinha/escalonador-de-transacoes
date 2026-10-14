@@ -1,0 +1,451 @@
+{=============================================================================
+  Programa Principal (Lazarus Project): escalonador.lpr
+  Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
+  Descrição: Ponto de entrada compatível com Lazarus IDE e Free Pascal.
+             Suporta execução interativa via console com cores ANSI e
+             execução em lote via linha de comando para testes.
+=============================================================================}
+program escalonador;
+
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils, Classes, CustApp,
+  uTypes, uDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
+
+var
+  GDatabase: TDatabase;
+  GLockManager: TLockManager;
+  GWFG: TWaitForGraph;
+  GScheduler: TStrict2PLScheduler;
+
+  GStepByStep: Boolean = True;
+  GCriterion: TVictimCriterion = vcFewestOpsInHF;
+  GAutoAdvance: Boolean = False;
+
+procedure RunSimulation(const InputHistoryText: String; const SourceDescription: String);
+var
+  parseRes: TParseResult;
+  navCh: Char;
+  saveResp, outPath: String;
+begin
+  parseRes := THistoryParser.ParseHistory(InputHistoryText);
+  if not parseRes.Success then
+  begin
+    WriteLn;
+    WriteLn(TConsoleUI.Colorize(Format('ERRO DE SINTAXE NA ENTRADA: %s', [parseRes.ErrorMessage]), acBrightRed));
+    WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+    ReadLn;
+    Exit;
+  end;
+
+  try
+    GScheduler.VictimCriterion := GCriterion;
+    GScheduler.LoadHistory(parseRes.History);
+  finally
+    parseRes.History.Free;
+  end;
+
+  TConsoleUI.ClearScreen;
+  TConsoleUI.PrintBanner;
+  WriteLn;
+  WriteLn(TConsoleUI.Bold(Format('  Iniciando Simulação: %s', [SourceDescription])));
+  WriteLn('  HI Original: ', TConsoleUI.Colorize(GScheduler.GetOriginalHIString, acBrightYellow));
+  WriteLn('  Critério de Vítima: ', TConsoleUI.Colorize(VictimCriterionToStr(GCriterion), acBrightCyan));
+  WriteLn;
+  TConsoleUI.PrintLine(78, '=');
+
+  GAutoAdvance := not GStepByStep;
+
+  while not GScheduler.IsFinished do
+  begin
+    if not GScheduler.StepForward then
+      Break;
+
+    TConsoleUI.RenderStep(GScheduler.LogEntries[High(GScheduler.LogEntries)], GScheduler.GetSnapshot);
+
+    if not GAutoAdvance then
+    begin
+      navCh := TConsoleUI.PromptStepNavigation;
+      if navCh = 'C' then
+        GAutoAdvance := True
+      else if navCh = 'Q' then
+      begin
+        WriteLn;
+        WriteLn(TConsoleUI.Colorize('Simulação interrompida pelo usuário.', acYellow));
+        Break;
+      end;
+    end;
+  end;
+
+  TConsoleUI.RenderFinalSummary(GScheduler);
+
+  WriteLn;
+  Write(TConsoleUI.Bold('Deseja salvar o relatório completo em arquivo? [s/N]: '));
+  ReadLn(saveResp);
+  saveResp := UpperCase(Trim(saveResp));
+  if (saveResp = 'S') or (saveResp = 'SIM') or (saveResp = 'Y') then
+  begin
+    Write(TConsoleUI.Bold('Informe o nome do arquivo [relatorio_execucao.txt]: '));
+    ReadLn(outPath);
+    if Trim(outPath) = '' then
+      outPath := 'relatorio_execucao.txt';
+    TConsoleUI.SaveReportToFile(outPath, GScheduler);
+    WriteLn(TConsoleUI.Colorize(Format('Relatório salvo com sucesso em "%s"!', [outPath]), acBrightGreen));
+  end;
+
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('Pressione [Enter] para retornar ao menu principal...'));
+  ReadLn;
+end;
+
+procedure ExecuteScenario(ScenarioNum: Integer);
+var
+  hiStr, desc: String;
+begin
+  case ScenarioNum of
+    1:
+    begin
+      desc := 'Cenário 1: Execução Serial Sem Conflitos';
+      hiStr := 'r1(x) w1(x) c1 r2(y) w2(y) c2';
+    end;
+    2:
+    begin
+      desc := 'Cenário 2: Conflito, Delay e Liberação no Commit (Strict 2PL)';
+      hiStr := 'w1(x) r2(x) c1 c2';
+    end;
+    3:
+    begin
+      desc := 'Cenário 3: Upgrade de Lock (S -> X)';
+      hiStr := 'r1(x) r2(y) w1(x) c1 c2';
+    end;
+    4:
+    begin
+      desc := 'Cenário 4: Deadlock Clássico 2x2 com Rollback e Reinício';
+      hiStr := 'r1(x) r2(y) w1(y) w2(x) c1 c2';
+    end;
+    5:
+    begin
+      desc := 'Cenário 5: Deadlock em Ciclo de 3 Transações (T1 -> T2 -> T3 -> T1)';
+      hiStr := 'r1(x) r2(y) r3(z) w1(y) w2(z) w3(x) c1 c2 c3';
+    end;
+    6:
+    begin
+      desc := 'Cenário 6: Múltiplas Leituras Concorrentes (S-Lock Compartilhado)';
+      hiStr := 'r1(x) r2(x) r3(x) w1(y) c1 c2 c3';
+    end;
+  else
+    Exit;
+  end;
+
+  RunSimulation(hiStr, desc);
+end;
+
+procedure HandleManualInput;
+var
+  inputStr: String;
+begin
+  TConsoleUI.ClearScreen;
+  TConsoleUI.PrintBanner;
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('  DIGITAÇÃO MANUAL DA HISTÓRIA INICIAL (HI):'));
+  WriteLn;
+  WriteLn(TConsoleUI.Colorize('  Exemplos de sintaxe aceitos:', acDim));
+  WriteLn(TConsoleUI.Colorize('    • r1(x) w1(x) r2(y) w2(y) c1 c2', acDim));
+  WriteLn(TConsoleUI.Colorize('    • r1[x]; w1[x, 100]; c1', acDim));
+  WriteLn(TConsoleUI.Colorize('    • r(1, x) w(1, x) c(1)', acDim));
+  WriteLn;
+  TConsoleUI.PrintLine(78, '-');
+  Write(TConsoleUI.Bold('  Digite a sequência de operações (HI): '));
+  ReadLn(inputStr);
+
+  if Trim(inputStr) = '' then
+  begin
+    WriteLn(TConsoleUI.Colorize('Entrada vazia. Operação cancelada.', acYellow));
+    WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+    ReadLn;
+    Exit;
+  end;
+
+  RunSimulation(inputStr, 'História informada manualmente pelo usuário');
+end;
+
+procedure HandleFileInput;
+var
+  filePath: String;
+  parseRes: TParseResult;
+  hiStr: String;
+begin
+  TConsoleUI.ClearScreen;
+  TConsoleUI.PrintBanner;
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('  CARREGAR HISTÓRIA INICIAL (HI) DE ARQUIVO:'));
+  WriteLn;
+  Write(TConsoleUI.Bold('  Informe o caminho do arquivo (ex: exemplos/cenario4_deadlock_classico.txt): '));
+  ReadLn(filePath);
+  filePath := Trim(filePath);
+
+  if filePath = '' then
+    Exit;
+
+  parseRes := THistoryParser.LoadFromFile(filePath);
+  if not parseRes.Success then
+  begin
+    WriteLn;
+    WriteLn(TConsoleUI.Colorize(Format('ERRO AO CARREGAR ARQUIVO: %s', [parseRes.ErrorMessage]), acBrightRed));
+    WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+    ReadLn;
+    Exit;
+  end;
+
+  try
+    hiStr := parseRes.History.ToString;
+  finally
+    parseRes.History.Free;
+  end;
+
+  RunSimulation(hiStr, Format('Arquivo "%s"', [filePath]));
+end;
+
+procedure HandleCriterionSelection;
+var
+  optStr: String;
+  val: Integer;
+begin
+  TConsoleUI.PrintCriterionMenu(GCriterion);
+  ReadLn(optStr);
+  if TryStrToInt(Trim(optStr), val) and (val >= 1) and (val <= 5) then
+  begin
+    GCriterion := TVictimCriterion(val - 1);
+    GScheduler.VictimCriterion := GCriterion;
+    WriteLn;
+    WriteLn(TConsoleUI.Colorize(Format('Critério atualizado para: %s',
+      [VictimCriterionToStr(GCriterion)]), acBrightGreen));
+    WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+    ReadLn;
+  end;
+end;
+
+procedure RunTestsAndPause;
+var
+  cmd: String;
+begin
+  TConsoleUI.ClearScreen;
+  WriteLn(TConsoleUI.Bold('Executando bateria de testes automatizados...'));
+  WriteLn;
+  cmd := './bin/test_suite';
+  if not FileExists('bin/test_suite') then
+    cmd := 'make test';
+  ExecuteProcess('/bin/sh', ['-c', cmd]);
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('Pressione [Enter] para retornar ao menu principal...'));
+  ReadLn;
+end;
+
+procedure InteractiveLoop;
+var
+  optStr: String;
+  opt: Integer;
+  scenStr: String;
+  scenNum: Integer;
+begin
+  repeat
+    TConsoleUI.ClearScreen;
+    TConsoleUI.PrintMainMenu(GStepByStep, GCriterion);
+    ReadLn(optStr);
+
+    if not TryStrToInt(Trim(optStr), opt) then
+      opt := -1;
+
+    case opt of
+      1:
+      begin
+        TConsoleUI.PrintScenariosMenu;
+        ReadLn(scenStr);
+        if TryStrToInt(Trim(scenStr), scenNum) and (scenNum >= 1) and (scenNum <= 6) then
+          ExecuteScenario(scenNum);
+      end;
+      2: HandleManualInput;
+      3: HandleFileInput;
+      4:
+      begin
+        GStepByStep := not GStepByStep;
+      end;
+      5: HandleCriterionSelection;
+      6: RunTestsAndPause;
+      0:
+      begin
+        WriteLn;
+        WriteLn(TConsoleUI.Colorize('Encerrando o simulador. Até logo!', acBrightCyan));
+        Break;
+      end;
+    else
+      WriteLn(TConsoleUI.Colorize('Opção inválida. Pressione [Enter]...', acBrightRed));
+      ReadLn;
+    end;
+  until False;
+end;
+
+procedure PrintUsageHelp;
+begin
+  WriteLn('Uso: escalonador [OPÇÕES]');
+  WriteLn;
+  WriteLn('Opções:');
+  WriteLn('  -f, --file <caminho>       Carrega e executa uma História Inicial a partir de arquivo texto');
+  WriteLn('  -s, --scenario <1..6>      Executa um dos cenários pré-definidos (1 a 6)');
+  WriteLn('  -h, --history "<história>" Executa uma história informada diretamente na linha de comando');
+  WriteLn('  -a, --auto                 Executa em modo automático contínuo (sem pausas)');
+  WriteLn('  --step                     Executa em modo passo a passo interativo');
+  WriteLn('  -c, --criterion <1..5>     Define o critério de escolha de vítima em caso de deadlock:');
+  WriteLn('                               1: Menor número de operações na HF (padrão)');
+  WriteLn('                               2: Transação mais jovem');
+  WriteLn('                               3: Transação mais antiga');
+  WriteLn('                               4: Solicitante mais recente');
+  WriteLn('                               5: Menor quantidade de locks detidos');
+  WriteLn('  -o, --output <caminho>     Salva o relatório completo da simulação no arquivo informado');
+  WriteLn('  --no-color                 Desativa códigos de cores ANSI na saída');
+  WriteLn('  --test                     Executa a bateria de testes automatizados');
+  WriteLn('  --help                     Exibe esta mensagem de ajuda');
+  WriteLn;
+  WriteLn('Exemplos:');
+  WriteLn('  ./escalonador');
+  WriteLn('  ./escalonador --scenario 4 --auto');
+  WriteLn('  ./escalonador -f exemplos/cenario4_deadlock_classico.txt -a -o resultado.txt');
+  WriteLn('  ./escalonador -h "r1(x) r2(y) w1(y) w2(x) c1 c2" --auto');
+end;
+
+procedure ParseCommandLineAndRun;
+var
+  i, pCount: Integer;
+  param, nextParam: String;
+  fileToLoad: String;
+  historyToRun: String;
+  scenarioToRun: Integer;
+  outputReportPath: String;
+  hasCliExecution: Boolean;
+  val: Integer;
+  parseRes: TParseResult;
+begin
+  pCount := ParamCount;
+  if pCount = 0 then
+  begin
+    InteractiveLoop;
+    Exit;
+  end;
+
+  fileToLoad := '';
+  historyToRun := '';
+  scenarioToRun := 0;
+  outputReportPath := '';
+  hasCliExecution := False;
+
+  i := 1;
+  while i <= pCount do
+  begin
+    param := ParamStr(i);
+
+    if (param = '--help') or (param = '-?') then
+    begin
+      PrintUsageHelp;
+      Exit;
+    end
+    else if param = '--no-color' then
+      TConsoleUI.UseColors := False
+    else if (param = '-a') or (param = '--auto') then
+      GStepByStep := False
+    else if param = '--step' then
+      GStepByStep := True
+    else if param = '--test' then
+    begin
+      RunTestsAndPause;
+      Exit;
+    end
+    else if (param = '-f') or (param = '--file') then
+    begin
+      Inc(i);
+      if i <= pCount then
+      begin
+        fileToLoad := ParamStr(i);
+        hasCliExecution := True;
+      end;
+    end
+    else if (param = '-h') or (param = '--history') then
+    begin
+      Inc(i);
+      if i <= pCount then
+      begin
+        historyToRun := ParamStr(i);
+        hasCliExecution := True;
+      end;
+    end
+    else if (param = '-s') or (param = '--scenario') then
+    begin
+      Inc(i);
+      if (i <= pCount) and TryStrToInt(ParamStr(i), val) then
+      begin
+        scenarioToRun := val;
+        hasCliExecution := True;
+      end;
+    end
+    else if (param = '-c') or (param = '--criterion') then
+    begin
+      Inc(i);
+      if (i <= pCount) and TryStrToInt(ParamStr(i), val) and (val >= 1) and (val <= 5) then
+        GCriterion := TVictimCriterion(val - 1);
+    end
+    else if (param = '-o') or (param = '--output') then
+    begin
+      Inc(i);
+      if i <= pCount then
+        outputReportPath := ParamStr(i);
+    end;
+
+    Inc(i);
+  end;
+
+  if hasCliExecution then
+  begin
+    if fileToLoad <> '' then
+    begin
+      nextParam := Format('Arquivo "%s"', [fileToLoad]);
+      parseRes := THistoryParser.LoadFromFile(fileToLoad);
+      if parseRes.Success then
+      begin
+        try
+          RunSimulation(parseRes.History.ToString, nextParam);
+        finally
+          parseRes.History.Free;
+        end;
+      end
+      else
+        WriteLn(TConsoleUI.Colorize('Erro ao ler arquivo: ' + parseRes.ErrorMessage, acBrightRed));
+    end
+    else if scenarioToRun > 0 then
+      ExecuteScenario(scenarioToRun)
+    else if historyToRun <> '' then
+      RunSimulation(historyToRun, 'História informada via linha de comando');
+
+    if outputReportPath <> '' then
+    begin
+      TConsoleUI.SaveReportToFile(outputReportPath, GScheduler);
+      WriteLn(Format('Relatório salvo com sucesso em "%s".', [outputReportPath]));
+    end;
+  end
+  else
+    InteractiveLoop;
+end;
+
+begin
+  GDatabase := TDatabase.Create;
+  GLockManager := TLockManager.Create;
+  GWFG := TWaitForGraph.Create;
+  GScheduler := TStrict2PLScheduler.Create(GDatabase, GLockManager, GWFG);
+  try
+    ParseCommandLineAndRun;
+  finally
+    GScheduler.Free;
+    GWFG.Free;
+    GLockManager.Free;
+    GDatabase.Free;
+  end;
+end.

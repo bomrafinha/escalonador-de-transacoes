@@ -1,9 +1,9 @@
 {=============================================================================
   Unidade: uDeadlockDetector
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Gerenciador do Grafo de Espera (Wait-For Graph - WFG).
-             Implementa detecção de ciclos via Busca em Profundidade (DFS)
-             e seleção de vítima de acordo com múltiplos critérios.
+  Descrição: Modelagem Orientada a Objetos (OO) do Grafo de Espera (WFG):
+             TWFGEdge (classe para arestas) e TWaitForGraph (gerenciador do
+             grafo, detecção de ciclos via DFS e seleção de vítima).
 =============================================================================}
 unit uDeadlockDetector;
 
@@ -12,32 +12,45 @@ unit uDeadlockDetector;
 interface
 
 uses
-  SysUtils, Classes, uTypes;
+  SysUtils, Classes, Contnrs, uTypes;
 
 type
-  { Aresta direcionada no Grafo de Espera: FromTx -> ToTx }
-  TWFGEdge = record
-    FromTx: Integer;         { Transação que está esperando (solicitante) }
-    ToTx: Integer;           { Transação detentora do lock (pela qual se espera) }
-    Item: String;            { Item de dado em disputa }
-    RequestedMode: TLockMode;{ Modo solicitado (S ou X) }
-    HeldMode: TLockMode;     { Modo detido por ToTx }
-    CreatedOrder: Integer;   { Ordem sequencial de criação da aresta }
-  end;
-  TWFGEdgeArray = array of TWFGEdge;
+  { Objeto que representa uma Aresta Direcionada no Grafo de Espera: FromTx -> ToTx }
+  TWFGEdge = class
+  private
+    FFromTx: Integer;         { Transação que está esperando (solicitante) }
+    FToTx: Integer;           { Transação detentora do lock (pela qual se espera) }
+    FItem: String;            { Item de dado em disputa }
+    FRequestedMode: TLockMode;{ Modo solicitado (S ou X) }
+    FHeldMode: TLockMode;     { Modo detido por ToTx }
+    FCreatedOrder: Integer;   { Ordem sequencial de criação da aresta }
+  public
+    constructor Create(AFromTx, AToTx: Integer; const AItem: String;
+      AReqMode, AHeldMode: TLockMode; AOrder: Integer);
 
-  { Função de callback para obter informações da transação para desempate/seleção de vítima }
+    function Matches(AFromTx, AToTx: Integer; const AItem: String): Boolean;
+    function ToString: String; override;
+
+    property FromTx: Integer read FFromTx;
+    property ToTx: Integer read FToTx;
+    property Item: String read FItem;
+    property RequestedMode: TLockMode read FRequestedMode write FRequestedMode;
+    property HeldMode: TLockMode read FHeldMode write FHeldMode;
+    property CreatedOrder: Integer read FCreatedOrder;
+  end;
+
+  { Função de callback OO para obtenção de métricas de uma transação na seleção de vítima }
   TGetTxMetricsFunc = function(TxId: Integer; out OpsInHF: Integer; out LocksHeld: Integer;
     out StartOrder: Integer): Boolean of object;
 
-  { Classe que implementa o Grafo de Espera e Detecção de Deadlock }
+  { Grafo de Espera (Wait-For Graph - WFG) Orientado a Objetos }
   TWaitForGraph = class
   private
-    FEdges: TWFGEdgeArray;
+    FEdges: TObjectList;     { Lista de TWFGEdge (OwnsObjects = True) }
     FEdgeCounter: Integer;
     FLastRequesterTxId: Integer;
 
-    function FindEdgeIndex(FromTx, ToTx: Integer; const Item: String): Integer;
+    function FindEdge(FromTx, ToTx: Integer; const Item: String): TWFGEdge;
     function GetUniqueNodes: TIntegerDynArray;
   public
     constructor Create;
@@ -52,186 +65,167 @@ type
     procedure RemoveEdgesTo(ToTx: Integer);
     procedure RemoveAllEdgesForTx(TxId: Integer);
     function HasEdge(FromTx, ToTx: Integer): Boolean;
-    function HasIncomingEdges(TxId: Integer): Boolean;
-    function HasOutgoingEdges(TxId: Integer): Boolean;
+    function EdgeCount: Integer;
 
-    { Detecção de Ciclos (DFS) }
+    { Detecção de Ciclos (DFS com Coloração) }
     function DetectCycle(out CycleNodes: TIntegerDynArray; out CycleDescription: String): Boolean;
 
-    { Seleção da Vítima }
+    { Seleção da Vítima de Deadlock }
     function SelectVictim(const CycleNodes: TIntegerDynArray; Criterion: TVictimCriterion;
       GetMetrics: TGetTxMetricsFunc; out Explanation: String): Integer;
 
-    { Visualização e diagnóstico }
+    { Visualização e Diagnóstico }
     function GetFormattedGraph: String;
-    function GetEdgesForTx(TxId: Integer): TWFGEdgeArray;
-    function EdgeCount: Integer;
+
     property LastRequesterTxId: Integer read FLastRequesterTxId write FLastRequesterTxId;
+    property Edges: TObjectList read FEdges;
   end;
 
 implementation
 
+{ TWFGEdge }
+
+constructor TWFGEdge.Create(AFromTx, AToTx: Integer; const AItem: String;
+  AReqMode, AHeldMode: TLockMode; AOrder: Integer);
+begin
+  inherited Create;
+  FFromTx := AFromTx;
+  FToTx := AToTx;
+  FItem := Trim(AItem);
+  FRequestedMode := AReqMode;
+  FHeldMode := AHeldMode;
+  FCreatedOrder := AOrder;
+end;
+
+function TWFGEdge.Matches(AFromTx, AToTx: Integer; const AItem: String): Boolean;
+begin
+  Result := (FFromTx = AFromTx) and (FToTx = AToTx) and
+    (LowerCase(Trim(FItem)) = LowerCase(Trim(AItem)));
+end;
+
+function TWFGEdge.ToString: String;
+begin
+  Result := Format('T%d -> T%d [item="%s", req=%s, held=%s]',
+    [FFromTx, FToTx, FItem, LockModeToStr(FRequestedMode), LockModeToStr(FHeldMode)]);
+end;
+
+{ TWaitForGraph }
+
 constructor TWaitForGraph.Create;
 begin
   inherited Create;
-  SetLength(FEdges, 0);
+  FEdges := TObjectList.Create(True); // OwnsObjects = True
   FEdgeCounter := 0;
   FLastRequesterTxId := -1;
 end;
 
 destructor TWaitForGraph.Destroy;
 begin
-  SetLength(FEdges, 0);
+  FEdges.Free;
   inherited Destroy;
 end;
 
 procedure TWaitForGraph.Clear;
 begin
-  SetLength(FEdges, 0);
+  FEdges.Clear;
   FEdgeCounter := 0;
   FLastRequesterTxId := -1;
 end;
 
-function TWaitForGraph.FindEdgeIndex(FromTx, ToTx: Integer; const Item: String): Integer;
+function TWaitForGraph.FindEdge(FromTx, ToTx: Integer; const Item: String): TWFGEdge;
 var
   i: Integer;
-  targetItem: String;
+  e: TWFGEdge;
 begin
-  targetItem := LowerCase(Trim(Item));
-  for i := 0 to High(FEdges) do
+  for i := 0 to FEdges.Count - 1 do
   begin
-    if (FEdges[i].FromTx = FromTx) and (FEdges[i].ToTx = ToTx) and
-       (LowerCase(Trim(FEdges[i].Item)) = targetItem) then
-      Exit(i);
+    e := TWFGEdge(FEdges[i]);
+    if e.Matches(FromTx, ToTx, Item) then
+      Exit(e);
   end;
-  Result := -1;
+  Result := nil;
 end;
 
 procedure TWaitForGraph.AddEdge(FromTx, ToTx: Integer; const Item: String;
   ReqMode: TLockMode; HeldMode: TLockMode);
 var
-  idx: Integer;
+  e: TWFGEdge;
 begin
-  if FromTx = ToTx then Exit; // Não adiciona auto-dependência no grafo
+  if FromTx = ToTx then Exit; // Evita auto-dependência
 
-  idx := FindEdgeIndex(FromTx, ToTx, Item);
-  if idx < 0 then
+  e := FindEdge(FromTx, ToTx, Item);
+  if e = nil then
   begin
-    idx := Length(FEdges);
-    SetLength(FEdges, idx + 1);
-    FEdges[idx].FromTx := FromTx;
-    FEdges[idx].ToTx := ToTx;
-    FEdges[idx].Item := Trim(Item);
-    FEdges[idx].RequestedMode := ReqMode;
-    FEdges[idx].HeldMode := HeldMode;
     Inc(FEdgeCounter);
-    FEdges[idx].CreatedOrder := FEdgeCounter;
+    e := TWFGEdge.Create(FromTx, ToTx, Item, ReqMode, HeldMode, FEdgeCounter);
+    FEdges.Add(e);
     FLastRequesterTxId := FromTx;
   end
   else
   begin
-    // Atualiza modos se necessário
-    FEdges[idx].RequestedMode := ReqMode;
-    FEdges[idx].HeldMode := HeldMode;
+    e.RequestedMode := ReqMode;
+    e.HeldMode := HeldMode;
   end;
 end;
 
 procedure TWaitForGraph.RemoveEdgesFrom(FromTx: Integer);
 var
-  i, count: Integer;
-  NewEdges: TWFGEdgeArray;
+  i: Integer;
 begin
-  SetLength(NewEdges, 0);
-  count := 0;
-  for i := 0 to High(FEdges) do
+  for i := FEdges.Count - 1 downto 0 do
   begin
-    if FEdges[i].FromTx <> FromTx then
-    begin
-      SetLength(NewEdges, count + 1);
-      NewEdges[count] := FEdges[i];
-      Inc(count);
-    end;
+    if TWFGEdge(FEdges[i]).FromTx = FromTx then
+      FEdges.Delete(i);
   end;
-  FEdges := NewEdges;
 end;
 
 procedure TWaitForGraph.RemoveEdgesTo(ToTx: Integer);
 var
-  i, count: Integer;
-  NewEdges: TWFGEdgeArray;
+  i: Integer;
 begin
-  SetLength(NewEdges, 0);
-  count := 0;
-  for i := 0 to High(FEdges) do
+  for i := FEdges.Count - 1 downto 0 do
   begin
-    if FEdges[i].ToTx <> ToTx then
-    begin
-      SetLength(NewEdges, count + 1);
-      NewEdges[count] := FEdges[i];
-      Inc(count);
-    end;
+    if TWFGEdge(FEdges[i]).ToTx = ToTx then
+      FEdges.Delete(i);
   end;
-  FEdges := NewEdges;
 end;
 
 procedure TWaitForGraph.RemoveAllEdgesForTx(TxId: Integer);
 var
-  i, count: Integer;
-  NewEdges: TWFGEdgeArray;
+  i: Integer;
+  e: TWFGEdge;
 begin
-  SetLength(NewEdges, 0);
-  count := 0;
-  for i := 0 to High(FEdges) do
+  for i := FEdges.Count - 1 downto 0 do
   begin
-    if (FEdges[i].FromTx <> TxId) and (FEdges[i].ToTx <> TxId) then
-    begin
-      SetLength(NewEdges, count + 1);
-      NewEdges[count] := FEdges[i];
-      Inc(count);
-    end;
+    e := TWFGEdge(FEdges[i]);
+    if (e.FromTx = TxId) or (e.ToTx = TxId) then
+      FEdges.Delete(i);
   end;
-  FEdges := NewEdges;
 end;
 
 function TWaitForGraph.HasEdge(FromTx, ToTx: Integer): Boolean;
 var
   i: Integer;
+  e: TWFGEdge;
 begin
-  for i := 0 to High(FEdges) do
+  for i := 0 to FEdges.Count - 1 do
   begin
-    if (FEdges[i].FromTx = FromTx) and (FEdges[i].ToTx = ToTx) then
+    e := TWFGEdge(FEdges[i]);
+    if (e.FromTx = FromTx) and (e.ToTx = ToTx) then
       Exit(True);
   end;
   Result := False;
 end;
 
-function TWaitForGraph.HasIncomingEdges(TxId: Integer): Boolean;
-var
-  i: Integer;
+function TWaitForGraph.EdgeCount: Integer;
 begin
-  for i := 0 to High(FEdges) do
-  begin
-    if FEdges[i].ToTx = TxId then
-      Exit(True);
-  end;
-  Result := False;
-end;
-
-function TWaitForGraph.HasOutgoingEdges(TxId: Integer): Boolean;
-var
-  i: Integer;
-begin
-  for i := 0 to High(FEdges) do
-  begin
-    if FEdges[i].FromTx = TxId then
-      Exit(True);
-  end;
-  Result := False;
+  Result := FEdges.Count;
 end;
 
 function TWaitForGraph.GetUniqueNodes: TIntegerDynArray;
 var
   i: Integer;
+  e: TWFGEdge;
 
   procedure AddNode(N: Integer);
   var
@@ -245,17 +239,18 @@ var
 
 begin
   SetLength(Result, 0);
-  for i := 0 to High(FEdges) do
+  for i := 0 to FEdges.Count - 1 do
   begin
-    AddNode(FEdges[i].FromTx);
-    AddNode(FEdges[i].ToTx);
+    e := TWFGEdge(FEdges[i]);
+    AddNode(e.FromTx);
+    AddNode(e.ToTx);
   end;
 end;
 
 function TWaitForGraph.DetectCycle(out CycleNodes: TIntegerDynArray; out CycleDescription: String): Boolean;
 var
   nodes: TIntegerDynArray;
-  visitedState: array of Integer; // 0 = White (não visitado), 1 = Gray (na pilha ativa), 2 = Black (finalizado)
+  visitedState: array of Integer; // 0 = White, 1 = Gray (pilha ativa), 2 = Black (explorado)
   pathStack: TIntegerDynArray;
   foundCycle: Boolean;
   cycleStartNode: Integer;
@@ -272,26 +267,26 @@ var
   function DFS(uIdx: Integer): Boolean;
   var
     uNode, vNode, vIdx, eIdx: Integer;
+    e: TWFGEdge;
   begin
     visitedState[uIdx] := 1; // Gray
-
     SetLength(pathStack, Length(pathStack) + 1);
     pathStack[High(pathStack)] := nodes[uIdx];
 
     uNode := nodes[uIdx];
-    for eIdx := 0 to High(FEdges) do
+    for eIdx := 0 to FEdges.Count - 1 do
     begin
-      if FEdges[eIdx].FromTx = uNode then
+      e := TWFGEdge(FEdges[eIdx]);
+      if e.FromTx = uNode then
       begin
-        vNode := FEdges[eIdx].ToTx;
+        vNode := e.ToTx;
         vIdx := NodeIndex(vNode);
         if vIdx >= 0 then
         begin
           if visitedState[vIdx] = 1 then
           begin
-            // Encontrou aresta de retorno (back-edge) -> Ciclo detectado!
+            // Back-edge -> Ciclo detectado!
             cycleStartNode := vNode;
-            // Reconstrói o caminho do ciclo
             Exit(True);
           end
           else if visitedState[vIdx] = 0 then
@@ -340,7 +335,7 @@ begin
 
   if not foundCycle then Exit(False);
 
-  // Extrai os nós que pertencem estritamente ao ciclo da pilha pathStack
+  // Extrai somente os nós que formam o ciclo
   startInStack := -1;
   for k := 0 to High(pathStack) do
   begin
@@ -360,7 +355,6 @@ begin
   else
     CycleNodes := pathStack;
 
-  // Monta a descrição textual do ciclo
   sb := '';
   for k := 0 to High(CycleNodes) do
   begin
@@ -386,18 +380,11 @@ begin
     Exit(-1);
   end;
 
-  if Length(CycleNodes) = 1 then
-  begin
-    Explanation := Format('Apenas T%d presente no ciclo.', [CycleNodes[0]]);
-    Exit(CycleNodes[0]);
-  end;
-
   bestTx := CycleNodes[0];
 
   case Criterion of
     vcMostRecentRequester:
     begin
-      // Escolhe o solicitante mais recente se ele estiver no ciclo
       if FLastRequesterTxId >= 0 then
       begin
         for i := 0 to High(CycleNodes) do
@@ -405,13 +392,12 @@ begin
           if CycleNodes[i] = FLastRequesterTxId then
           begin
             bestTx := FLastRequesterTxId;
-            Explanation := Format('T%d foi escolhida como vítima pois foi a transação solicitante mais recente ' +
+            Explanation := Format('T%d foi escolhida como vítima pois foi o solicitante mais recente ' +
               'que fechou o ciclo de deadlock.', [bestTx]);
             Exit(bestTx);
           end;
         end;
       end;
-      // Se não encontrado, cai no critério de menor número de operações na HF
       bestTx := CycleNodes[High(CycleNodes)];
       Explanation := Format('T%d escolhida por ser a última transação identificada no ciclo.', [bestTx]);
       Exit(bestTx);
@@ -428,7 +414,6 @@ begin
         if Assigned(GetMetrics) then
           GetMetrics(tx, ops, locks, startOrder);
 
-        // Menor número de operações na HF; desempate: transação mais jovem (maior startOrder)
         if (ops < bestOps) or ((ops = bestOps) and (startOrder > bestStartOrder)) then
         begin
           bestOps := ops;
@@ -436,8 +421,8 @@ begin
           bestTx := tx;
         end;
       end;
-      Explanation := Format('T%d foi selecionada como vítima por ter executado o menor número de operações ' +
-        'na HF (%d operações concluídas), minimizando o custo de rollback e trabalho perdido.',
+      Explanation := Format('T%d selecionada como vítima por ter o menor número de operações ' +
+        'na HF (%d concluídas), minimizando trabalho perdido e custo de rollback.',
         [bestTx, bestOps]);
       Exit(bestTx);
     end;
@@ -458,8 +443,8 @@ begin
           bestTx := tx;
         end;
       end;
-      Explanation := Format('T%d foi selecionada como vítima por ser a transação mais jovem do ciclo ' +
-        '(início ordem %d / ID %d), priorizando transações antigas.', [bestTx, bestStartOrder, bestTx]);
+      Explanation := Format('T%d selecionada como vítima por ser a transação mais jovem do ciclo ' +
+        '(início ordem %d / ID %d), priorizando transações mais antigas.', [bestTx, bestStartOrder, bestTx]);
       Exit(bestTx);
     end;
 
@@ -479,7 +464,7 @@ begin
           bestTx := tx;
         end;
       end;
-      Explanation := Format('T%d foi selecionada como vítima por ser a transação mais antiga do ciclo.', [bestTx]);
+      Explanation := Format('T%d selecionada como vítima por ser a mais antiga do ciclo.', [bestTx]);
       Exit(bestTx);
     end;
 
@@ -499,7 +484,7 @@ begin
           bestTx := tx;
         end;
       end;
-      Explanation := Format('T%d foi selecionada como vítima por reter o menor número de locks (%d locks detidos).',
+      Explanation := Format('T%d selecionada como vítima por reter o menor número de locks (%d detidos).',
         [bestTx, bestLocks]);
       Exit(bestTx);
     end;
@@ -511,42 +496,19 @@ end;
 function TWaitForGraph.GetFormattedGraph: String;
 var
   i: Integer;
+  e: TWFGEdge;
 begin
-  if Length(FEdges) = 0 then
+  if FEdges.Count = 0 then
     Exit('(Grafo de Espera vazio: nenhuma dependência)');
 
   Result := '';
-  for i := 0 to High(FEdges) do
+  for i := 0 to FEdges.Count - 1 do
   begin
-    if Result <> '' then
-      Result := Result + sLineBreak;
+    e := TWFGEdge(FEdges[i]);
+    if Result <> '' then Result := Result + sLineBreak;
     Result := Result + Format('  T%d -> T%d  [esperando por "%s", solicitou %s, detido como %s]',
-      [FEdges[i].FromTx, FEdges[i].ToTx, FEdges[i].Item,
-       LockModeToStr(FEdges[i].RequestedMode), LockModeToStr(FEdges[i].HeldMode)]);
+      [e.FromTx, e.ToTx, e.Item, LockModeToStr(e.RequestedMode), LockModeToStr(e.HeldMode)]);
   end;
-end;
-
-function TWaitForGraph.GetEdgesForTx(TxId: Integer): TWFGEdgeArray;
-var
-  i, count: Integer;
-begin
-  Result := nil;
-  SetLength(Result, 0);
-  count := 0;
-  for i := 0 to High(FEdges) do
-  begin
-    if (FEdges[i].FromTx = TxId) or (FEdges[i].ToTx = TxId) then
-    begin
-      SetLength(Result, count + 1);
-      Result[count] := FEdges[i];
-      Inc(count);
-    end;
-  end;
-end;
-
-function TWaitForGraph.EdgeCount: Integer;
-begin
-  Result := Length(FEdges);
 end;
 
 end.

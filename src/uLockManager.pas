@@ -1,9 +1,9 @@
 {=============================================================================
   Unidade: uLockManager
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Gerenciador da Tabela de Bloqueios (Lock Table) segundo o
-             protocolo Strict 2PL. Suporta S-locks, X-locks, Upgrades (S->X),
-             concessões, fila de espera por item e liberação em Commit/Abort.
+  Descrição: Modelagem Orientada a Objetos (OO) do Gerenciador de Bloqueios:
+             TLockHolder (detentor), TLockWaitRequest (solicitação em fila),
+             TResourceLock (bloqueio do recurso) e TLockManager (gerenciador).
 =============================================================================}
 unit uLockManager;
 
@@ -12,41 +12,89 @@ unit uLockManager;
 interface
 
 uses
-  SysUtils, Classes, uTypes;
+  SysUtils, Classes, Contnrs, uTypes;
 
 type
-  { Entrada de um item de dado na Tabela de Bloqueios }
-  TLockTableEntry = record
-    Item: String;                     { Nome do item de dado (ex: 'x') }
-    Holders: TLockHolderArray;        { Lista de transações que detêm lock atualmente }
-    WaitQueue: TLockWaitRequestArray; { Fila FIFO de transações esperando por este item }
-  end;
-  TLockTableEntryArray = array of TLockTableEntry;
-
   { Resultado de uma requisição de bloqueio }
   TLockRequestResult = (
     lrrGranted,        { Lock concedido imediatamente }
-    lrrAlreadyHeld,    { Transação já possuía o lock necessário (ou mais forte) }
-    lrrUpgraded,       { Upgrade de S-lock para X-lock concedido imediatamente }
+    lrrAlreadyHeld,    { Transação já possuía o lock necessário }
+    lrrUpgraded,       { Upgrade de S-lock para X-lock concedido }
     lrrDeniedConflict  { Lock negado por incompatibilidade; deve aguardar (DELAY) }
   );
 
-  { Informações de diagnóstico sobre um bloqueio }
-  TLockInfo = record
-    Item: String;
-    Mode: TLockMode;
-  end;
-  TLockInfoArray = array of TLockInfo;
+  { Objeto que representa um Detentor de Lock sobre um Recurso }
+  TLockHolder = class
+  private
+    FTxId: Integer;
+    FMode: TLockMode;
+  public
+    constructor Create(ATxId: Integer; AMode: TLockMode);
 
-  { Classe que implementa o Gerenciador de Bloqueios Strict 2PL }
+    property TxId: Integer read FTxId;
+    property Mode: TLockMode read FMode write FMode;
+  end;
+
+  { Objeto que representa uma Requisição em Fila de Espera }
+  TLockWaitRequest = class
+  private
+    FTxId: Integer;
+    FRequestedMode: TLockMode;
+    FOp: TOperation;
+    FTimestamp: Int64;
+  public
+    constructor Create(ATxId: Integer; AReqMode: TLockMode; AOp: TOperation);
+
+    property TxId: Integer read FTxId;
+    property RequestedMode: TLockMode read FRequestedMode write FRequestedMode;
+    property Op: TOperation read FOp write FOp;
+    property Timestamp: Int64 read FTimestamp;
+  end;
+
+  { Objeto que gerencia o Bloqueio de um Recurso de Dado Específico }
+  TResourceLock = class
+  private
+    FItemName: String;
+    FHolders: TObjectList;   { Lista de TLockHolder (OwnsObjects = True) }
+    FWaitQueue: TObjectList; { Fila de TLockWaitRequest (OwnsObjects = True) }
+
+    function FindHolder(TxId: Integer): TLockHolder;
+    function FindWaiter(TxId: Integer): TLockWaitRequest;
+  public
+    constructor Create(const AItemName: String);
+    destructor Destroy; override;
+
+    function RequestLock(TxId: Integer; RequestedMode: TLockMode;
+      Op: TOperation; out ConflictingTxIds: TIntegerDynArray;
+      out ConflictingHeldModes: array of TLockMode): TLockRequestResult;
+
+    function ReleaseLock(TxId: Integer): Boolean;
+    procedure EnqueueWait(TxId: Integer; RequestedMode: TLockMode; Op: TOperation);
+    procedure RemoveFromWaitQueue(TxId: Integer);
+
+    function CanGrantWaiter(WaiterIdx: Integer): Boolean;
+    function TryGrantNextWaiter(out GrantedTxId: Integer;
+      out GrantedMode: TLockMode; out GrantedOp: TOperation): Boolean;
+
+    function HasLock(TxId: Integer; out Mode: TLockMode): Boolean;
+    function IsLocked: Boolean;
+    function CurrentMode: TLockMode;
+
+    function GetFormattedHolders: String;
+    function GetFormattedWaiters: String;
+
+    property ItemName: String read FItemName;
+    property Holders: TObjectList read FHolders;
+    property WaitQueue: TObjectList read FWaitQueue;
+  end;
+
+  { Gerenciador Geral da Tabela de Bloqueios (Lock Table - Strict 2PL) }
   TLockManager = class
   private
-    FEntries: TLockTableEntryArray;
+    FResources: TObjectList; { Lista de TResourceLock (OwnsObjects = True) }
 
-    function FindEntryIndex(const Item: String): Integer;
-    function EnsureEntry(const Item: String): Integer;
-    function HolderIndex(EntryIdx: Integer; TxId: Integer): Integer;
-    function WaiterIndex(EntryIdx: Integer; TxId: Integer): Integer;
+    function FindResource(const AItem: String): TResourceLock;
+    function EnsureResource(const AItem: String): TResourceLock;
   public
     constructor Create;
     destructor Destroy; override;
@@ -55,443 +103,287 @@ type
 
     { Requisição de Bloqueio }
     function RequestLock(TxId: Integer; const Item: String; RequestedMode: TLockMode;
-      const Op: TOperation; out ConflictingTxIds: TIntegerDynArray;
+      Op: TOperation; out ConflictingTxIds: TIntegerDynArray;
       out ConflictingHeldModes: array of TLockMode): TLockRequestResult;
 
-    { Liberação de Bloqueios (Strict 2PL: ocorre no Commit ou Abort) }
+    { Liberação Estrita de Bloqueios (Commit ou Abort) }
     procedure ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
     function ReleaseLockOnItem(TxId: Integer; const Item: String): Boolean;
 
     { Gestão da Fila de Espera }
     procedure EnqueueWait(TxId: Integer; const Item: String; RequestedMode: TLockMode;
-      const Op: TOperation);
+      Op: TOperation);
     procedure RemoveFromWaitQueues(TxId: Integer);
-    function CanGrantWaiter(EntryIdx: Integer; WaiterIdx: Integer): Boolean;
     function TryGrantNextWaiter(const Item: String; out GrantedTxId: Integer;
       out GrantedMode: TLockMode; out GrantedOp: TOperation): Boolean;
 
     { Consultas }
     function HasLock(TxId: Integer; const Item: String; out Mode: TLockMode): Boolean;
-    function GetLocksHeldByTx(TxId: Integer): TLockInfoArray;
     function GetLockCountForTx(TxId: Integer): Integer;
-    function GetCurrentItemLockMode(const Item: String): TLockMode;
-    function GetHoldersForItem(const Item: String): TLockHolderArray;
-    function GetAllEntries: TLockTableEntryArray;
     function GetFormattedLockTable: String;
+
+    property Resources: TObjectList read FResources;
   end;
 
 implementation
 
-constructor TLockManager.Create;
+{ TLockHolder }
+
+constructor TLockHolder.Create(ATxId: Integer; AMode: TLockMode);
 begin
   inherited Create;
-  SetLength(FEntries, 0);
+  FTxId := ATxId;
+  FMode := AMode;
 end;
 
-destructor TLockManager.Destroy;
+{ TLockWaitRequest }
+
+constructor TLockWaitRequest.Create(ATxId: Integer; AReqMode: TLockMode; AOp: TOperation);
 begin
-  Clear;
+  inherited Create;
+  FTxId := ATxId;
+  FRequestedMode := AReqMode;
+  FOp := AOp;
+  FTimestamp := DateTimeToFileDate(Now);
+end;
+
+{ TResourceLock }
+
+constructor TResourceLock.Create(const AItemName: String);
+begin
+  inherited Create;
+  FItemName := Trim(AItemName);
+  FHolders := TObjectList.Create(True);
+  FWaitQueue := TObjectList.Create(True);
+end;
+
+destructor TResourceLock.Destroy;
+begin
+  FWaitQueue.Free;
+  FHolders.Free;
   inherited Destroy;
 end;
 
-procedure TLockManager.Clear;
-begin
-  SetLength(FEntries, 0);
-end;
-
-function TLockManager.FindEntryIndex(const Item: String): Integer;
+function TResourceLock.FindHolder(TxId: Integer): TLockHolder;
 var
   i: Integer;
-  target: String;
+  h: TLockHolder;
 begin
-  target := LowerCase(Trim(Item));
-  for i := 0 to High(FEntries) do
+  for i := 0 to FHolders.Count - 1 do
   begin
-    if LowerCase(FEntries[i].Item) = target then
-      Exit(i);
+    h := TLockHolder(FHolders[i]);
+    if h.TxId = TxId then
+      Exit(h);
   end;
-  Result := -1;
+  Result := nil;
 end;
 
-function TLockManager.EnsureEntry(const Item: String): Integer;
-var
-  idx: Integer;
-begin
-  idx := FindEntryIndex(Item);
-  if idx < 0 then
-  begin
-    idx := Length(FEntries);
-    SetLength(FEntries, idx + 1);
-    FEntries[idx].Item := Trim(Item);
-    SetLength(FEntries[idx].Holders, 0);
-    SetLength(FEntries[idx].WaitQueue, 0);
-  end;
-  Result := idx;
-end;
-
-function TLockManager.HolderIndex(EntryIdx: Integer; TxId: Integer): Integer;
+function TResourceLock.FindWaiter(TxId: Integer): TLockWaitRequest;
 var
   i: Integer;
+  w: TLockWaitRequest;
 begin
-  for i := 0 to High(FEntries[EntryIdx].Holders) do
+  for i := 0 to FWaitQueue.Count - 1 do
   begin
-    if FEntries[EntryIdx].Holders[i].TxId = TxId then
-      Exit(i);
+    w := TLockWaitRequest(FWaitQueue[i]);
+    if w.TxId = TxId then
+      Exit(w);
   end;
-  Result := -1;
+  Result := nil;
 end;
 
-function TLockManager.WaiterIndex(EntryIdx: Integer; TxId: Integer): Integer;
-var
-  i: Integer;
-begin
-  for i := 0 to High(FEntries[EntryIdx].WaitQueue) do
-  begin
-    if FEntries[EntryIdx].WaitQueue[i].TxId = TxId then
-      Exit(i);
-  end;
-  Result := -1;
-end;
-
-function TLockManager.GetCurrentItemLockMode(const Item: String): TLockMode;
-var
-  idx: Integer;
-begin
-  idx := FindEntryIndex(Item);
-  if (idx < 0) or (Length(FEntries[idx].Holders) = 0) then
-    Exit(lmNone);
-
-  // Se algum detém lmExclusive, o item está em lmExclusive
-  // Caso contrário, se há detentores, está em lmShared
-  if FEntries[idx].Holders[0].Mode = lmExclusive then
-    Result := lmExclusive
-  else
-    Result := lmShared;
-end;
-
-function TLockManager.GetHoldersForItem(const Item: String): TLockHolderArray;
-var
-  idx: Integer;
-begin
-  idx := FindEntryIndex(Item);
-  if idx >= 0 then
-    Result := FEntries[idx].Holders
-  else
-    SetLength(Result, 0);
-end;
-
-function TLockManager.RequestLock(TxId: Integer; const Item: String;
-  RequestedMode: TLockMode; const Op: TOperation;
-  out ConflictingTxIds: TIntegerDynArray;
+function TResourceLock.RequestLock(TxId: Integer; RequestedMode: TLockMode;
+  Op: TOperation; out ConflictingTxIds: TIntegerDynArray;
   out ConflictingHeldModes: array of TLockMode): TLockRequestResult;
 var
-  idx, hIdx, i, conflictCount: Integer;
-  existingMode: TLockMode;
-  otherHoldersCount: Integer;
+  h, existingHolder: TLockHolder;
+  i, conflictCount, otherHoldersCount: Integer;
 begin
   SetLength(ConflictingTxIds, 0);
-  idx := EnsureEntry(Item);
 
-  hIdx := HolderIndex(idx, TxId);
+  existingHolder := FindHolder(TxId);
 
-  // Caso 1: A transação já possui algum lock sobre o item
-  if hIdx >= 0 then
+  // CASO 1: A transação já possui lock sobre este recurso
+  if existingHolder <> nil then
   begin
-    existingMode := FEntries[idx].Holders[hIdx].Mode;
-
-    // Se já detém Exclusive, qualquer operação (leitura ou escrita) é permitida
-    if existingMode = lmExclusive then
+    if existingHolder.Mode = lmExclusive then
       Exit(lrrAlreadyHeld);
 
-    // Se já detém Shared e solicita Shared, já possui
-    if (existingMode = lmShared) and (RequestedMode = lmShared) then
+    if (existingHolder.Mode = lmShared) and (RequestedMode = lmShared) then
       Exit(lrrAlreadyHeld);
 
-    // Se já detém Shared e solicita Exclusive: UPGRADE de Lock
-    if (existingMode = lmShared) and (RequestedMode = lmExclusive) then
+    // UPGRADE: Transação possui S e quer X
+    if (existingHolder.Mode = lmShared) and (RequestedMode = lmExclusive) then
     begin
-      // Verifica se há outras transações também detendo Shared Lock
       otherHoldersCount := 0;
       conflictCount := 0;
-      for i := 0 to High(FEntries[idx].Holders) do
+      for i := 0 to FHolders.Count - 1 do
       begin
-        if FEntries[idx].Holders[i].TxId <> TxId then
+        h := TLockHolder(FHolders[i]);
+        if h.TxId <> TxId then
         begin
           Inc(otherHoldersCount);
           SetLength(ConflictingTxIds, conflictCount + 1);
-          ConflictingTxIds[conflictCount] := FEntries[idx].Holders[i].TxId;
+          ConflictingTxIds[conflictCount] := h.TxId;
           if conflictCount <= High(ConflictingHeldModes) then
-            ConflictingHeldModes[conflictCount] := FEntries[idx].Holders[i].Mode;
+            ConflictingHeldModes[conflictCount] := h.Mode;
           Inc(conflictCount);
         end;
       end;
 
       if otherHoldersCount = 0 then
       begin
-        // TxId é o ÚNICO detentor do S-lock -> Upgrade imediato!
-        FEntries[idx].Holders[hIdx].Mode := lmExclusive;
+        // É o único detentor: upgrade imediato!
+        existingHolder.Mode := lmExclusive;
         Exit(lrrUpgraded);
       end
       else
-      begin
-        // Há outros detentores de S-lock -> Conflito de Upgrade!
         Exit(lrrDeniedConflict);
-      end;
     end;
   end;
 
-  // Caso 2: A transação NÃO possui lock sobre o item
-  if Length(FEntries[idx].Holders) = 0 then
+  // CASO 2: Recurso completamente livre
+  if FHolders.Count = 0 then
   begin
-    // Item completamente livre -> Concede imediatamente
-    SetLength(FEntries[idx].Holders, 1);
-    FEntries[idx].Holders[0].TxId := TxId;
-    FEntries[idx].Holders[0].Mode := RequestedMode;
+    FHolders.Add(TLockHolder.Create(TxId, RequestedMode));
     Exit(lrrGranted);
   end;
 
-  // O item já possui detentores:
-  // Se a solicitação for de SHARED (S-lock):
+  // CASO 3: Solicitação de Leitura Compartilhada (S)
   if RequestedMode = lmShared then
   begin
-    // Se o detentor atual tem EXCLUSIVE, há conflito
-    if FEntries[idx].Holders[0].Mode = lmExclusive then
+    // Se o detentor atual tem Exclusive, conflito
+    h := TLockHolder(FHolders[0]);
+    if h.Mode = lmExclusive then
     begin
       SetLength(ConflictingTxIds, 1);
-      ConflictingTxIds[0] := FEntries[idx].Holders[0].TxId;
+      ConflictingTxIds[0] := h.TxId;
       if 0 <= High(ConflictingHeldModes) then
         ConflictingHeldModes[0] := lmExclusive;
       Exit(lrrDeniedConflict);
     end;
 
-    // Se só há detentores de SHARED:
-    // Concede o Shared Lock para TxId
-    hIdx := Length(FEntries[idx].Holders);
-    SetLength(FEntries[idx].Holders, hIdx + 1);
-    FEntries[idx].Holders[hIdx].TxId := TxId;
-    FEntries[idx].Holders[hIdx].Mode := lmShared;
+    // Apenas Shared Locks presentes: concede compartilhado
+    FHolders.Add(TLockHolder.Create(TxId, lmShared));
     Exit(lrrGranted);
   end;
 
-  // Se a solicitação for de EXCLUSIVE (X-lock) e há qualquer detentor:
-  // Conflito absoluto!
-  conflictCount := Length(FEntries[idx].Holders);
+  // CASO 4: Solicitação de Escrita Exclusiva (X) com recurso ocupado
+  conflictCount := FHolders.Count;
   SetLength(ConflictingTxIds, conflictCount);
   for i := 0 to conflictCount - 1 do
   begin
-    ConflictingTxIds[i] := FEntries[idx].Holders[i].TxId;
+    h := TLockHolder(FHolders[i]);
+    ConflictingTxIds[i] := h.TxId;
     if i <= High(ConflictingHeldModes) then
-      ConflictingHeldModes[i] := FEntries[idx].Holders[i].Mode;
+      ConflictingHeldModes[i] := h.Mode;
   end;
   Result := lrrDeniedConflict;
 end;
 
-procedure TLockManager.EnqueueWait(TxId: Integer; const Item: String;
-  RequestedMode: TLockMode; const Op: TOperation);
+function TResourceLock.ReleaseLock(TxId: Integer): Boolean;
 var
-  idx, wIdx: Integer;
+  i: Integer;
 begin
-  idx := EnsureEntry(Item);
-  wIdx := WaiterIndex(idx, TxId);
-  if wIdx < 0 then
+  for i := FHolders.Count - 1 downto 0 do
   begin
-    wIdx := Length(FEntries[idx].WaitQueue);
-    SetLength(FEntries[idx].WaitQueue, wIdx + 1);
-    FEntries[idx].WaitQueue[wIdx].TxId := TxId;
-    FEntries[idx].WaitQueue[wIdx].RequestedMode := RequestedMode;
-    FEntries[idx].WaitQueue[wIdx].Op := Op;
-    FEntries[idx].WaitQueue[wIdx].Timestamp := DateTimeToFileDate(Now);
-  end
+    if TLockHolder(FHolders[i]).TxId = TxId then
+    begin
+      FHolders.Delete(i);
+      Exit(True);
+    end;
+  end;
+  Result := False;
+end;
+
+procedure TResourceLock.EnqueueWait(TxId: Integer; RequestedMode: TLockMode; Op: TOperation);
+var
+  w: TLockWaitRequest;
+begin
+  w := FindWaiter(TxId);
+  if w = nil then
+    FWaitQueue.Add(TLockWaitRequest.Create(TxId, RequestedMode, Op))
   else
   begin
-    FEntries[idx].WaitQueue[wIdx].RequestedMode := RequestedMode;
-    FEntries[idx].WaitQueue[wIdx].Op := Op;
+    w.RequestedMode := RequestedMode;
+    w.Op := Op;
   end;
 end;
 
-procedure TLockManager.RemoveFromWaitQueues(TxId: Integer);
+procedure TResourceLock.RemoveFromWaitQueue(TxId: Integer);
 var
-  eIdx, wIdx, count: Integer;
-  NewWait: TLockWaitRequestArray;
+  i: Integer;
 begin
-  for eIdx := 0 to High(FEntries) do
+  for i := FWaitQueue.Count - 1 downto 0 do
   begin
-    SetLength(NewWait, 0);
-    count := 0;
-    for wIdx := 0 to High(FEntries[eIdx].WaitQueue) do
-    begin
-      if FEntries[eIdx].WaitQueue[wIdx].TxId <> TxId then
-      begin
-        SetLength(NewWait, count + 1);
-        NewWait[count] := FEntries[eIdx].WaitQueue[wIdx];
-        Inc(count);
-      end;
-    end;
-    FEntries[eIdx].WaitQueue := NewWait;
+    if TLockWaitRequest(FWaitQueue[i]).TxId = TxId then
+      FWaitQueue.Delete(i);
   end;
 end;
 
-procedure TLockManager.ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
+function TResourceLock.CanGrantWaiter(WaiterIdx: Integer): Boolean;
 var
-  eIdx, hIdx, count, relCount: Integer;
-  NewHolders: TLockHolderArray;
-  foundInEntry: Boolean;
+  w: TLockWaitRequest;
+  h: TLockHolder;
 begin
-  SetLength(ReleasedItems, 0);
-  relCount := 0;
+  if (WaiterIdx < 0) or (WaiterIdx >= FWaitQueue.Count) then Exit(False);
+  w := TLockWaitRequest(FWaitQueue[WaiterIdx]);
 
-  for eIdx := 0 to High(FEntries) do
+  if FHolders.Count = 0 then Exit(True);
+
+  if w.RequestedMode = lmShared then
   begin
-    foundInEntry := False;
-    SetLength(NewHolders, 0);
-    count := 0;
-    for hIdx := 0 to High(FEntries[eIdx].Holders) do
-    begin
-      if FEntries[eIdx].Holders[hIdx].TxId = TxId then
-        foundInEntry := True
-      else
-      begin
-        SetLength(NewHolders, count + 1);
-        NewHolders[count] := FEntries[eIdx].Holders[hIdx];
-        Inc(count);
-      end;
-    end;
-
-    if foundInEntry then
-    begin
-      FEntries[eIdx].Holders := NewHolders;
-      SetLength(ReleasedItems, relCount + 1);
-      ReleasedItems[relCount] := FEntries[eIdx].Item;
-      Inc(relCount);
-    end;
+    h := TLockHolder(FHolders[0]);
+    Exit(h.Mode <> lmExclusive);
   end;
 
-  // Também garante que a transação não fique em nenhuma fila de espera
-  RemoveFromWaitQueues(TxId);
-end;
-
-function TLockManager.ReleaseLockOnItem(TxId: Integer; const Item: String): Boolean;
-var
-  eIdx, hIdx, count: Integer;
-  NewHolders: TLockHolderArray;
-  found: Boolean;
-begin
-  eIdx := FindEntryIndex(Item);
-  if eIdx < 0 then Exit(False);
-
-  found := False;
-  SetLength(NewHolders, 0);
-  count := 0;
-  for hIdx := 0 to High(FEntries[eIdx].Holders) do
+  if w.RequestedMode = lmExclusive then
   begin
-    if FEntries[eIdx].Holders[hIdx].TxId = TxId then
-      found := True
-    else
-    begin
-      SetLength(NewHolders, count + 1);
-      NewHolders[count] := FEntries[eIdx].Holders[hIdx];
-      Inc(count);
-    end;
-  end;
-
-  FEntries[eIdx].Holders := NewHolders;
-  Result := found;
-end;
-
-function TLockManager.CanGrantWaiter(EntryIdx: Integer; WaiterIdx: Integer): Boolean;
-var
-  reqMode: TLockMode;
-  waiterTxId: Integer;
-  hIdx: Integer;
-begin
-  if (EntryIdx < 0) or (EntryIdx > High(FEntries)) then Exit(False);
-  if (WaiterIdx < 0) or (WaiterIdx > High(FEntries[EntryIdx].WaitQueue)) then Exit(False);
-
-  reqMode := FEntries[EntryIdx].WaitQueue[WaiterIdx].RequestedMode;
-  waiterTxId := FEntries[EntryIdx].WaitQueue[WaiterIdx].TxId;
-
-  // Se nenhum detentor, pode conceder
-  if Length(FEntries[EntryIdx].Holders) = 0 then
-    Exit(True);
-
-  // Se requisição for Shared:
-  if reqMode = lmShared then
-  begin
-    // Pode se os detentores atuais forem todos Shared
-    if FEntries[EntryIdx].Holders[0].Mode <> lmExclusive then
-      Exit(True)
-    else
-      Exit(False);
-  end;
-
-  // Se requisição for Exclusive:
-  if reqMode = lmExclusive then
-  begin
-    // Pode se for upgrade e waiterTxId for o ÚNICO detentor
-    hIdx := HolderIndex(EntryIdx, waiterTxId);
-    if (hIdx >= 0) and (Length(FEntries[EntryIdx].Holders) = 1) then
-      Exit(True);
-
-    // Se há detentores e não é o único detentor em upgrade, não pode
-    Exit(False);
+    // Pode se for upgrade e for o único detentor
+    h := FindHolder(w.TxId);
+    Exit((h <> nil) and (FHolders.Count = 1));
   end;
 
   Result := False;
 end;
 
-function TLockManager.TryGrantNextWaiter(const Item: String; out GrantedTxId: Integer;
+function TResourceLock.TryGrantNextWaiter(out GrantedTxId: Integer;
   out GrantedMode: TLockMode; out GrantedOp: TOperation): Boolean;
 var
-  eIdx, wIdx, hIdx, k: Integer;
-  targetTx: Integer;
-  targetMode: TLockMode;
-  targetOp: TOperation;
+  wIdx: Integer;
+  w: TLockWaitRequest;
+  h: TLockHolder;
 begin
   GrantedTxId := -1;
-  eIdx := FindEntryIndex(Item);
-  if (eIdx < 0) or (Length(FEntries[eIdx].WaitQueue) = 0) then
-    Exit(False);
+  GrantedMode := lmNone;
+  GrantedOp := nil;
 
-  // Avalia o primeiro da fila (FIFO)
-  for wIdx := 0 to High(FEntries[eIdx].WaitQueue) do
+  if FWaitQueue.Count = 0 then Exit(False);
+
+  for wIdx := 0 to FWaitQueue.Count - 1 do
   begin
-    if CanGrantWaiter(eIdx, wIdx) then
+    if CanGrantWaiter(wIdx) then
     begin
-      targetTx := FEntries[eIdx].WaitQueue[wIdx].TxId;
-      targetMode := FEntries[eIdx].WaitQueue[wIdx].RequestedMode;
-      targetOp := FEntries[eIdx].WaitQueue[wIdx].Op;
+      w := TLockWaitRequest(FWaitQueue[wIdx]);
+      GrantedTxId := w.TxId;
+      GrantedMode := w.RequestedMode;
+      GrantedOp := w.Op;
 
-      // Concede o bloqueio:
-      hIdx := HolderIndex(eIdx, targetTx);
-      if hIdx >= 0 then
-      begin
-        // Upgrade
-        FEntries[eIdx].Holders[hIdx].Mode := targetMode;
-      end
+      // Concede o bloqueio
+      h := FindHolder(w.TxId);
+      if h <> nil then
+        h.Mode := w.RequestedMode
       else
-      begin
-        // Novo holder
-        hIdx := Length(FEntries[eIdx].Holders);
-        SetLength(FEntries[eIdx].Holders, hIdx + 1);
-        FEntries[eIdx].Holders[hIdx].TxId := targetTx;
-        FEntries[eIdx].Holders[hIdx].Mode := targetMode;
-      end;
+        FHolders.Add(TLockHolder.Create(w.TxId, w.RequestedMode));
 
       // Remove da fila de espera
-      for k := wIdx to High(FEntries[eIdx].WaitQueue) - 1 do
-        FEntries[eIdx].WaitQueue[k] := FEntries[eIdx].WaitQueue[k + 1];
-      SetLength(FEntries[eIdx].WaitQueue, Length(FEntries[eIdx].WaitQueue) - 1);
-
-      GrantedTxId := targetTx;
-      GrantedMode := targetMode;
-      GrantedOp := targetOp;
+      FWaitQueue.Delete(wIdx);
       Exit(True);
     end
     else
     begin
-      // Se o topo da fila (primeiro requisitante) não pode ser atendido e é exclusivo,
-      // não fura a fila para manter FIFO e evitar starvation
-      if FEntries[eIdx].WaitQueue[wIdx].RequestedMode = lmExclusive then
+      // Preserva ordem FIFO se o topo da fila requisitar exclusivo
+      if TLockWaitRequest(FWaitQueue[wIdx]).RequestedMode = lmExclusive then
         Exit(False);
     end;
   end;
@@ -499,96 +391,222 @@ begin
   Result := False;
 end;
 
-function TLockManager.HasLock(TxId: Integer; const Item: String; out Mode: TLockMode): Boolean;
+function TResourceLock.HasLock(TxId: Integer; out Mode: TLockMode): Boolean;
 var
-  idx, hIdx: Integer;
+  h: TLockHolder;
 begin
-  Mode := lmNone;
-  idx := FindEntryIndex(Item);
-  if idx >= 0 then
+  h := FindHolder(TxId);
+  if h <> nil then
   begin
-    hIdx := HolderIndex(idx, TxId);
-    if hIdx >= 0 then
-    begin
-      Mode := FEntries[idx].Holders[hIdx].Mode;
-      Exit(True);
-    end;
+    Mode := h.Mode;
+    Exit(True);
   end;
+  Mode := lmNone;
   Result := False;
 end;
 
-function TLockManager.GetLocksHeldByTx(TxId: Integer): TLockInfoArray;
-var
-  eIdx, hIdx, count: Integer;
+function TResourceLock.IsLocked: Boolean;
 begin
-  Result := nil;
-  SetLength(Result, 0);
-  count := 0;
-  for eIdx := 0 to High(FEntries) do
+  Result := (FHolders.Count > 0);
+end;
+
+function TResourceLock.CurrentMode: TLockMode;
+begin
+  if FHolders.Count = 0 then Exit(lmNone);
+  if TLockHolder(FHolders[0]).Mode = lmExclusive then
+    Result := lmExclusive
+  else
+    Result := lmShared;
+end;
+
+function TResourceLock.GetFormattedHolders: String;
+var
+  i: Integer;
+  h: TLockHolder;
+begin
+  if FHolders.Count = 0 then Exit('LIVRE');
+  Result := '';
+  for i := 0 to FHolders.Count - 1 do
   begin
-    hIdx := HolderIndex(eIdx, TxId);
-    if hIdx >= 0 then
+    h := TLockHolder(FHolders[i]);
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + Format('T%d(%s)', [h.TxId, Copy(LockModeToStr(h.Mode), 1, 1)]);
+  end;
+end;
+
+function TResourceLock.GetFormattedWaiters: String;
+var
+  i: Integer;
+  w: TLockWaitRequest;
+begin
+  if FWaitQueue.Count = 0 then Exit('-');
+  Result := '';
+  for i := 0 to FWaitQueue.Count - 1 do
+  begin
+    w := TLockWaitRequest(FWaitQueue[i]);
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + Format('T%d[%s]', [w.TxId, Copy(LockModeToStr(w.RequestedMode), 1, 1)]);
+  end;
+end;
+
+{ TLockManager }
+
+constructor TLockManager.Create;
+begin
+  inherited Create;
+  FResources := TObjectList.Create(True); // OwnsObjects = True
+end;
+
+destructor TLockManager.Destroy;
+begin
+  FResources.Free;
+  inherited Destroy;
+end;
+
+procedure TLockManager.Clear;
+begin
+  FResources.Clear;
+end;
+
+function TLockManager.FindResource(const AItem: String): TResourceLock;
+var
+  i: Integer;
+  res: TResourceLock;
+  target: String;
+begin
+  target := LowerCase(Trim(AItem));
+  for i := 0 to FResources.Count - 1 do
+  begin
+    res := TResourceLock(FResources[i]);
+    if LowerCase(res.ItemName) = target then
+      Exit(res);
+  end;
+  Result := nil;
+end;
+
+function TLockManager.EnsureResource(const AItem: String): TResourceLock;
+begin
+  Result := FindResource(AItem);
+  if Result = nil then
+  begin
+    Result := TResourceLock.Create(AItem);
+    FResources.Add(Result);
+  end;
+end;
+
+function TLockManager.RequestLock(TxId: Integer; const Item: String; RequestedMode: TLockMode;
+  Op: TOperation; out ConflictingTxIds: TIntegerDynArray;
+  out ConflictingHeldModes: array of TLockMode): TLockRequestResult;
+var
+  res: TResourceLock;
+begin
+  res := EnsureResource(Item);
+  Result := res.RequestLock(TxId, RequestedMode, Op, ConflictingTxIds, ConflictingHeldModes);
+end;
+
+procedure TLockManager.ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
+var
+  i, count: Integer;
+  res: TResourceLock;
+begin
+  SetLength(ReleasedItems, 0);
+  count := 0;
+
+  for i := 0 to FResources.Count - 1 do
+  begin
+    res := TResourceLock(FResources[i]);
+    if res.ReleaseLock(TxId) then
     begin
-      SetLength(Result, count + 1);
-      Result[count].Item := FEntries[eIdx].Item;
-      Result[count].Mode := FEntries[eIdx].Holders[hIdx].Mode;
+      SetLength(ReleasedItems, count + 1);
+      ReleasedItems[count] := res.ItemName;
       Inc(count);
     end;
+    res.RemoveFromWaitQueue(TxId);
+  end;
+end;
+
+function TLockManager.ReleaseLockOnItem(TxId: Integer; const Item: String): Boolean;
+var
+  res: TResourceLock;
+begin
+  res := FindResource(Item);
+  if res <> nil then
+    Result := res.ReleaseLock(TxId)
+  else
+    Result := False;
+end;
+
+procedure TLockManager.EnqueueWait(TxId: Integer; const Item: String; RequestedMode: TLockMode;
+  Op: TOperation);
+var
+  res: TResourceLock;
+begin
+  res := EnsureResource(Item);
+  res.EnqueueWait(TxId, RequestedMode, Op);
+end;
+
+procedure TLockManager.RemoveFromWaitQueues(TxId: Integer);
+var
+  i: Integer;
+begin
+  for i := 0 to FResources.Count - 1 do
+    TResourceLock(FResources[i]).RemoveFromWaitQueue(TxId);
+end;
+
+function TLockManager.TryGrantNextWaiter(const Item: String; out GrantedTxId: Integer;
+  out GrantedMode: TLockMode; out GrantedOp: TOperation): Boolean;
+var
+  res: TResourceLock;
+begin
+  res := FindResource(Item);
+  if res <> nil then
+    Result := res.TryGrantNextWaiter(GrantedTxId, GrantedMode, GrantedOp)
+  else
+    Result := False;
+end;
+
+function TLockManager.HasLock(TxId: Integer; const Item: String; out Mode: TLockMode): Boolean;
+var
+  res: TResourceLock;
+begin
+  res := FindResource(Item);
+  if res <> nil then
+    Result := res.HasLock(TxId, Mode)
+  else
+  begin
+    Mode := lmNone;
+    Result := False;
   end;
 end;
 
 function TLockManager.GetLockCountForTx(TxId: Integer): Integer;
 var
-  eIdx, hIdx: Integer;
+  i: Integer;
+  dummy: TLockMode;
 begin
   Result := 0;
-  for eIdx := 0 to High(FEntries) do
+  for i := 0 to FResources.Count - 1 do
   begin
-    hIdx := HolderIndex(eIdx, TxId);
-    if hIdx >= 0 then
+    if TResourceLock(FResources[i]).HasLock(TxId, dummy) then
       Inc(Result);
   end;
 end;
 
-function TLockManager.GetAllEntries: TLockTableEntryArray;
-begin
-  Result := FEntries;
-end;
-
 function TLockManager.GetFormattedLockTable: String;
 var
-  i, j: Integer;
-  holdersStr, waitersStr: String;
+  i: Integer;
+  res: TResourceLock;
 begin
-  if Length(FEntries) = 0 then
+  if FResources.Count = 0 then
     Exit('(Tabela de Locks vazia)');
 
   Result := '';
-  for i := 0 to High(FEntries) do
+  for i := 0 to FResources.Count - 1 do
   begin
-    holdersStr := '';
-    for j := 0 to High(FEntries[i].Holders) do
-    begin
-      if holdersStr <> '' then holdersStr := holdersStr + ', ';
-      holdersStr := holdersStr + Format('T%d(%s)',
-        [FEntries[i].Holders[j].TxId,
-         Copy(LockModeToStr(FEntries[i].Holders[j].Mode), 1, 1)]);
-    end;
-    if holdersStr = '' then holdersStr := 'LIVRE';
-
-    waitersStr := '';
-    for j := 0 to High(FEntries[i].WaitQueue) do
-    begin
-      if waitersStr <> '' then waitersStr := waitersStr + ', ';
-      waitersStr := waitersStr + Format('T%d[%s]',
-        [FEntries[i].WaitQueue[j].TxId,
-         Copy(LockModeToStr(FEntries[i].WaitQueue[j].RequestedMode), 1, 1)]);
-    end;
-    if waitersStr = '' then waitersStr := '-';
-
+    res := TResourceLock(FResources[i]);
     if Result <> '' then Result := Result + sLineBreak;
     Result := Result + Format('  Dado: %-4s | Detentores: %-20s | Fila: %s',
-      [FEntries[i].Item, holdersStr, waitersStr]);
+      [res.ItemName, res.GetFormattedHolders, res.GetFormattedWaiters]);
   end;
 end;
 

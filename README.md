@@ -116,8 +116,13 @@ escalonador-de-transacoes/
 # Compilar tudo:
 make
 
+# Ou compilar via Lazarus (lazbuild):
+make lazarus
+# ou:
+lazbuild escalonador.lpi
+
 # Ou diretamente pelo fpc:
-fpc -Mobjfpc -Sh -O2 -Fusrc src/simulador.pas -obin/simulador
+fpc -Mobjfpc -Sh -O2 -Fusrc escalonador.lpr -obin/simulador
 fpc -Mobjfpc -Sh -O2 -Fusrc tests/test_suite.pas -obin/test_suite
 ```
 
@@ -127,6 +132,12 @@ make run
 # Ou:
 ./bin/simulador
 ```
+
+### 🖥️ Como Abrir e Executar no Lazarus IDE
+1. Inicie o Lazarus IDE: `lazarus-ide`;
+2. No menu superior, vá em **Projeto** $\rightarrow$ **Abrir Projeto...**;
+3. Abra o arquivo `escalonador.lpi` localizado na raiz deste repositório;
+4. Pressione **F9** (ou clique no botão verde *Executar*) para rodar com suporte a depuração visual e breakpoints.
 
 ---
 

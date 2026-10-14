@@ -1,8 +1,9 @@
 {=============================================================================
   Unidade: uParser
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Parser flexível e tolerante a falhas para histórias de transação.
-             Suporta formatos comuns: r1(x), r1[x], r(1,x), r1(x,val), c1, etc.
+  Descrição: Parser Orientado a Objetos para Histórias de Transação.
+             Instancia objetos polimórficos (TReadOperation, TWriteOperation,
+             TCommitOperation) populando a coleção THistory.
 =============================================================================}
 unit uParser;
 
@@ -24,7 +25,7 @@ type
     ErrorPosition: Integer;
   end;
 
-  { Classe utilitária do Parser }
+  { Classe utilitária do Parser OO }
   THistoryParser = class
   private
     class function IsSeparator(Ch: Char): Boolean;
@@ -75,9 +76,7 @@ begin
       end;
     end
     else
-    begin
       current := current + ch;
-    end;
 
     Inc(i);
   end;
@@ -97,12 +96,7 @@ var
   itemStr: String;
   ch: Char;
 begin
-  Op.OriginalIndex := StepIndex;
-  Op.ExecutionIndex := -1;
-  Op.HasExplicitValue := False;
-  Op.Value := 0;
-  Op.Item := '';
-  Op.TxId := 0;
+  Op := nil;
   Err := '';
 
   s := Trim(Token);
@@ -112,7 +106,6 @@ begin
     Exit(False);
   end;
 
-  // Localiza parênteses ou colchetes
   openPos := Pos('(', s);
   closePos := Pos(')', s);
   if openPos = 0 then
@@ -129,15 +122,12 @@ begin
     else
       paramsStr := Trim(Copy(s, openPos + 1, Length(s) - openPos));
 
-    // Remove espaços internos nos parâmetros
-    // Analisa o prefixo: pode ser 'r1', 'w1', 'c1', 'r', 'w', 'c', 'read1', etc.
     if (prefix = 'c') or (prefix = 'commit') then
     begin
-      // Formato c(1) ou commit(1)
       if TryStrToInt(paramsStr, tx) then
       begin
-        Op.OpType := otCommit;
-        Op.TxId := tx;
+        Op := TCommitOperation.Create(tx);
+        Op.OriginalIndex := StepIndex;
         Exit(True);
       end
       else
@@ -151,8 +141,8 @@ begin
     begin
       if TryStrToInt(paramsStr, tx) then
       begin
-        Op.OpType := otAbort;
-        Op.TxId := tx;
+        Op := TAbortOperation.Create(tx);
+        Op.OriginalIndex := StepIndex;
         Exit(True);
       end
       else
@@ -162,10 +152,9 @@ begin
       end;
     end;
 
-    // Formato r(1, x) ou w(1, x, 50)
+    // Formato funcional r(1, x) ou w(1, x, 50)
     if (prefix = 'r') or (prefix = 'read') or (prefix = 'w') or (prefix = 'write') then
     begin
-      // Parâmetros separados por vírgula
       commaPos := Pos(',', paramsStr);
       if commaPos > 0 then
       begin
@@ -173,33 +162,31 @@ begin
         p2 := Trim(Copy(paramsStr, commaPos + 1, Length(paramsStr) - commaPos));
         if TryStrToInt(p1, tx) then
         begin
-          if (prefix = 'r') or (prefix = 'read') then
-            Op.OpType := otRead
-          else
-            Op.OpType := otWrite;
-          Op.TxId := tx;
-
-          // Verifica se p2 tem mais uma vírgula (ex: w(1, x, 100))
           commaPos := Pos(',', p2);
           if commaPos > 0 then
           begin
             p3 := Trim(Copy(p2, commaPos + 1, Length(p2) - commaPos));
             p2 := Trim(Copy(p2, 1, commaPos - 1));
             if TryStrToInt(p3, vVal) then
-            begin
-              Op.HasExplicitValue := True;
-              Op.Value := vVal;
-            end;
+              Op := TWriteOperation.Create(tx, p2, vVal, True)
+            else
+              Op := TWriteOperation.Create(tx, p2);
+          end
+          else
+          begin
+            if (prefix = 'r') or (prefix = 'read') then
+              Op := TReadOperation.Create(tx, p2)
+            else
+              Op := TWriteOperation.Create(tx, p2);
           end;
 
-          Op.Item := p2;
+          Op.OriginalIndex := StepIndex;
           Exit(True);
         end;
       end;
     end;
 
-    // Formato r1(x) ou w2(y) ou r1(x, 10) ou w1(x, 50)
-    // Extrai letra da operação e número da transação do prefixo
+    // Formato r1(x) ou w2(y) ou w1(x, 50)
     if Length(prefix) >= 2 then
     begin
       ch := prefix[1];
@@ -208,39 +195,39 @@ begin
         numStr := Copy(prefix, 2, Length(prefix) - 1);
         if TryStrToInt(numStr, tx) then
         begin
-          Op.TxId := tx;
-          case ch of
-            'r': Op.OpType := otRead;
-            'w': Op.OpType := otWrite;
-            'c': Op.OpType := otCommit;
-            'a': Op.OpType := otAbort;
-          end;
-
-          // Se for r ou w, paramsStr contém a variável e opcionalmente valor
-          if (Op.OpType in [otRead, otWrite]) then
+          if ch = 'c' then
           begin
-            commaPos := Pos(',', paramsStr);
-            if commaPos > 0 then
-            begin
-              itemStr := Trim(Copy(paramsStr, 1, commaPos - 1));
-              p3 := Trim(Copy(paramsStr, commaPos + 1, Length(paramsStr) - commaPos));
-              if TryStrToInt(p3, vVal) then
-              begin
-                Op.HasExplicitValue := True;
-                Op.Value := vVal;
-              end;
-            end
-            else
-              itemStr := paramsStr;
-
-            if itemStr = '' then
-            begin
-              Err := Format('Variável não informada na operação: "%s"', [s]);
-              Exit(False);
-            end;
-            Op.Item := itemStr;
+            Op := TCommitOperation.Create(tx);
+            Op.OriginalIndex := StepIndex;
+            Exit(True);
+          end
+          else if ch = 'a' then
+          begin
+            Op := TAbortOperation.Create(tx);
+            Op.OriginalIndex := StepIndex;
+            Exit(True);
           end;
 
+          commaPos := Pos(',', paramsStr);
+          if commaPos > 0 then
+          begin
+            itemStr := Trim(Copy(paramsStr, 1, commaPos - 1));
+            p3 := Trim(Copy(paramsStr, commaPos + 1, Length(paramsStr) - commaPos));
+            if TryStrToInt(p3, vVal) then
+              Op := TWriteOperation.Create(tx, itemStr, vVal, True)
+            else
+              Op := TWriteOperation.Create(tx, itemStr);
+          end
+          else
+          begin
+            itemStr := paramsStr;
+            if ch = 'r' then
+              Op := TReadOperation.Create(tx, itemStr)
+            else
+              Op := TWriteOperation.Create(tx, itemStr);
+          end;
+
+          Op.OriginalIndex := StepIndex;
           Exit(True);
         end;
       end;
@@ -248,7 +235,7 @@ begin
   end
   else
   begin
-    // Sem parênteses: formato como c1, a1, c2 (commit ou abort abreviado)
+    // Sem parênteses: c1, a1, c2
     s := LowerCase(s);
     if Length(s) >= 2 then
     begin
@@ -258,8 +245,11 @@ begin
         numStr := Copy(s, 2, Length(s) - 1);
         if TryStrToInt(numStr, tx) then
         begin
-          if ch = 'c' then Op.OpType := otCommit else Op.OpType := otAbort;
-          Op.TxId := tx;
+          if ch = 'c' then
+            Op := TCommitOperation.Create(tx)
+          else
+            Op := TAbortOperation.Create(tx);
+          Op.OriginalIndex := StepIndex;
           Exit(True);
         end;
       end;
@@ -280,7 +270,7 @@ var
   cleanVar: String;
 begin
   Result.Success := False;
-  SetLength(Result.History, 0);
+  Result.History := THistory.Create(True); // OwnsObjects = True
   SetLength(Result.DistinctTxIds, 0);
   SetLength(Result.DistinctVariables, 0);
   Result.ErrorMessage := '';
@@ -300,19 +290,19 @@ begin
       Exit;
     end;
 
-    SetLength(Result.History, tokens.Count);
     for i := 0 to tokens.Count - 1 do
     begin
       if not ParseSingleToken(tokens[i], i + 1, op, err) then
       begin
         Result.ErrorMessage := Format('Erro no elemento %d ("%s"): %s', [i + 1, tokens[i], err]);
         Result.ErrorPosition := i + 1;
+        Result.History.Clear;
         Exit;
       end;
 
-      Result.History[i] := op;
+      Result.History.Add(op);
 
-      // Registra ID da transação se novo
+      // Registra ID da transação se nova
       txExists := False;
       for j := 0 to High(Result.DistinctTxIds) do
       begin
@@ -365,6 +355,7 @@ begin
   if not FileExists(FilePath) then
   begin
     Result.Success := False;
+    Result.History := THistory.Create(True);
     Result.ErrorMessage := Format('Arquivo não encontrado: "%s"', [FilePath]);
     Result.ErrorPosition := 0;
     Exit;
@@ -377,7 +368,6 @@ begin
     for i := 0 to lines.Count - 1 do
     begin
       line := Trim(lines[i]);
-      // Ignora linhas de comentário iniciadas com # ou //
       if (line <> '') and (not (line[1] in ['#', '/'])) then
       begin
         if allContent <> '' then allContent := allContent + ' ';

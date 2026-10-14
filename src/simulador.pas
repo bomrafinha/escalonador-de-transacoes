@@ -1,14 +1,13 @@
 {=============================================================================
   Programa Principal: simulador
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Ponto de entrada do simulador. Suporta execução interativa via menu
-             no console com cores ANSI, bem como execução em lote via linha
-             de comando para testes e correção automática.
+  Descrição: Ponto de entrada do simulador em arquitetura Orientada a Objetos.
+             Suporta execução interativa via terminal com cores ANSI e
+             execução em lote via linha de comando (compatível com Lazarus).
 =============================================================================}
 program simulador;
 
 {$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
 
 uses
   SysUtils, Classes,
@@ -40,8 +39,12 @@ begin
     Exit;
   end;
 
-  GScheduler.VictimCriterion := GCriterion;
-  GScheduler.LoadHistory(parseRes.History);
+  try
+    GScheduler.VictimCriterion := GCriterion;
+    GScheduler.LoadHistory(parseRes.History);
+  finally
+    parseRes.History.Free;
+  end;
 
   TConsoleUI.ClearScreen;
   TConsoleUI.PrintBanner;
@@ -172,6 +175,7 @@ procedure HandleFileInput;
 var
   filePath: String;
   parseRes: TParseResult;
+  hiStr: String;
 begin
   TConsoleUI.ClearScreen;
   TConsoleUI.PrintBanner;
@@ -195,7 +199,13 @@ begin
     Exit;
   end;
 
-  RunSimulation(HistoryToString(parseRes.History), Format('Arquivo "%s"', [filePath]));
+  try
+    hiStr := parseRes.History.ToString;
+  finally
+    parseRes.History.Free;
+  end;
+
+  RunSimulation(hiStr, Format('Arquivo "%s"', [filePath]));
 end;
 
 procedure HandleCriterionSelection;
@@ -224,7 +234,6 @@ begin
   TConsoleUI.ClearScreen;
   WriteLn(TConsoleUI.Bold('Executando bateria de testes automatizados...'));
   WriteLn;
-  // Se o binário do test_suite já existe, executa-o
   cmd := './bin/test_suite';
   if not FileExists('bin/test_suite') then
     cmd := 'make test';
@@ -316,6 +325,7 @@ var
   outputReportPath: String;
   hasCliExecution: Boolean;
   val: Integer;
+  parseRes: TParseResult;
 begin
   pCount := ParamCount;
   if pCount = 0 then
@@ -341,17 +351,11 @@ begin
       Exit;
     end
     else if param = '--no-color' then
-    begin
-      TConsoleUI.UseColors := False;
-    end
+      TConsoleUI.UseColors := False
     else if (param = '-a') or (param = '--auto') then
-    begin
-      GStepByStep := False;
-    end
+      GStepByStep := False
     else if param = '--step' then
-    begin
-      GStepByStep := True;
-    end
+      GStepByStep := True
     else if param = '--test' then
     begin
       RunTestsAndPause;
@@ -388,9 +392,7 @@ begin
     begin
       Inc(i);
       if (i <= pCount) and TryStrToInt(ParamStr(i), val) and (val >= 1) and (val <= 5) then
-      begin
         GCriterion := TVictimCriterion(val - 1);
-      end;
     end
     else if (param = '-o') or (param = '--output') then
     begin
@@ -407,16 +409,22 @@ begin
     if fileToLoad <> '' then
     begin
       nextParam := Format('Arquivo "%s"', [fileToLoad]);
-      RunSimulation(HistoryToString(THistoryParser.LoadFromFile(fileToLoad).History), nextParam);
+      parseRes := THistoryParser.LoadFromFile(fileToLoad);
+      if parseRes.Success then
+      begin
+        try
+          RunSimulation(parseRes.History.ToString, nextParam);
+        finally
+          parseRes.History.Free;
+        end;
+      end
+      else
+        WriteLn(TConsoleUI.Colorize('Erro ao ler arquivo: ' + parseRes.ErrorMessage, acBrightRed));
     end
     else if scenarioToRun > 0 then
-    begin
-      ExecuteScenario(scenarioToRun);
-    end
+      ExecuteScenario(scenarioToRun)
     else if historyToRun <> '' then
-    begin
       RunSimulation(historyToRun, 'História informada via linha de comando');
-    end;
 
     if outputReportPath <> '' then
     begin

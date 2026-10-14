@@ -1,0 +1,19 @@
+# Free Pascal & Object Pascal
+*.o
+*.ppu
+*.a
+*.s
+*.rst
+*.compiled
+*.or
+
+# Build output
+bin/
+relatorio_execucao.txt
+resultado*.txt
+
+# IDEs & Editor
+.vscode/
+.idea/
+*.swp
+*~

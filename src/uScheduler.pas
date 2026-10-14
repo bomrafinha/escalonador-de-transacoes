@@ -1,10 +1,9 @@
 {=============================================================================
   Unidade: uScheduler
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Motor central do Escalonador Strict 2PL. Orquestra a História
-             Inicial (HI), a Tabela de Bloqueios (Lock Table), o Grafo de Espera
-             (WFG), o Banco de Dados em Memória e a História Final (HF).
-             Suporta execução passo a passo, rollback, abort e reinício.
+  Descrição: Modelagem Orientada a Objetos (OO) do Escalonador Strict 2PL:
+             TTransaction (objeto transação com ciclo de vida e histórico próprio)
+             e TStrict2PLScheduler (motor central orquestrador orientado a objetos).
 =============================================================================}
 unit uScheduler;
 
@@ -13,56 +12,78 @@ unit uScheduler;
 interface
 
 uses
-  SysUtils, Classes, uTypes, uDatabase, uLockManager, uDeadlockDetector;
+  SysUtils, Classes, Contnrs, uTypes, uDatabase, uLockManager, uDeadlockDetector;
 
 type
-  { Informações de controle de cada Transação gerenciada pelo simulador }
-  TTransactionControl = record
-    TxId: Integer;
-    State: TTransactionState;
-    StartOrder: Integer;          { Momento em que a transação iniciou }
-    RestartCount: Integer;        { Quantidade de vezes que foi abortada e reiniciada }
-    OriginalOps: THistory;        { Sequência completa de operações originais da transação }
-    ExecutedOps: THistory;        { Operações da transação que estão atualmente na HF }
-    DeferredOps: THistory;        { Operações da transação que chegaram enquanto ela estava em DELAY }
-    BlockedOp: TOperation;        { Operação que causou o bloqueio (quando em DELAY) }
-    HasBlockedOp: Boolean;
-    WaitingForItem: String;       { Item pelo qual está bloqueada }
-    WaitingForMode: TLockMode;    { Modo de lock que está aguardando }
-  end;
-  TTransactionControlArray = array of TTransactionControl;
+  { Objeto que representa uma Transação com suas propriedades e ciclo de vida }
+  TTransaction = class
+  private
+    FId: Integer;
+    FState: TTransactionState;
+    FStartOrder: Integer;
+    FRestartCount: Integer;
+    FOriginalOps: THistory;   { Coleção original integral de operações da transação }
+    FExecutedOps: THistory;   { Operações da transação concluídas e presentes na HF }
+    FDeferredOps: THistory;   { Operações que chegaram enquanto em DELAY }
+    FBlockedOp: TOperation;   { Operação que causou a entrada em DELAY }
+    FWaitingForItem: String;
+    FWaitingForMode: TLockMode;
+  public
+    constructor Create(AId: Integer);
+    destructor Destroy; override;
 
-  { Snapshot completo do estado do simulador para visualização no UI }
+    procedure AddOriginalOp(AOp: TOperation);
+    procedure EnterDelay(ABlockedOp: TOperation; const AItem: String; AMode: TLockMode);
+    procedure WakeUp;
+    procedure Commit;
+    procedure Abort;
+    procedure ResetForRestart;
+    procedure RecordExecution(AOp: TOperation);
+    procedure ClearExecutedOps;
+
+    property Id: Integer read FId;
+    property State: TTransactionState read FState write FState;
+    property StartOrder: Integer read FStartOrder write FStartOrder;
+    property RestartCount: Integer read FRestartCount;
+    property OriginalOps: THistory read FOriginalOps;
+    property ExecutedOps: THistory read FExecutedOps;
+    property DeferredOps: THistory read FDeferredOps;
+    property BlockedOp: TOperation read FBlockedOp write FBlockedOp;
+    property WaitingForItem: String read FWaitingForItem write FWaitingForItem;
+    property WaitingForMode: TLockMode read FWaitingForMode write FWaitingForMode;
+  end;
+
+  { Snapshot de Estado para Inspeção e Interface com Usuário }
   TSchedulerSnapshot = record
     StepCount: Integer;
     CurrentActionMessage: String;
     CurrentActionDetails: String;
     LastActionKind: TStepActionKind;
-    InitialHistoryRemaining: THistory;
-    FinalHistory: THistory;
+    InitialHistoryRemaining: String;
+    FinalHistory: String;
     FormattedLockTable: String;
     FormattedWFG: String;
     FormattedDatabase: String;
-    Transactions: TTransactionControlArray;
+    TransactionsSummary: String;
     IsFinished: Boolean;
     DeadlocksResolved: Integer;
     TotalRollbacks: Integer;
   end;
 
-  { Evento para notificação de passo do escalonador }
+  { Evento de notificação a cada passo }
   TOnStepEvent = procedure(const StepLog: TStepLogEntry; const Snapshot: TSchedulerSnapshot) of object;
 
-  { Classe Principal do Escalonador Strict 2PL }
+  { Classe Principal do Escalonador Strict 2PL Orientado a Objetos }
   TStrict2PLScheduler = class
   private
     FDatabase: TDatabase;
     FLockManager: TLockManager;
     FWFG: TWaitForGraph;
 
-    FInitialHistory: THistory;        { História Inicial completa original }
-    FHIQueue: THistory;               { Fila restante de operações a processar }
-    FFinalHistory: THistory;          { História Final (HF) construída }
-    FTxControls: TTransactionControlArray;
+    FInitialHistory: THistory;   { História original fornecida }
+    FHIQueue: THistory;          { Fila de operações ainda não retiradas }
+    FFinalHistory: THistory;     { História Final (HF) em construção }
+    FTransactions: TObjectList;  { Lista de TTransaction (OwnsObjects = True) }
 
     FVictimCriterion: TVictimCriterion;
     FStepCounter: Integer;
@@ -73,127 +94,200 @@ type
 
     FOnStep: TOnStepEvent;
 
-    function FindTxControlIndex(TxId: Integer): Integer;
-    function EnsureTxControl(TxId: Integer): Integer;
+    function FindTransaction(AId: Integer): TTransaction;
+    function EnsureTransaction(AId: Integer): TTransaction;
     function GetTxMetrics(TxId: Integer; out OpsInHF: Integer;
       out LocksHeld: Integer; out StartOrder: Integer): Boolean;
 
-    procedure AddToHF(const Op: TOperation);
+    procedure AddToHF(Op: TOperation);
     procedure RemoveTxFromHF(TxId: Integer);
     procedure RequeueAbortedTxInHI(TxId: Integer);
 
-    procedure LogStep(Kind: TStepActionKind; PrimaryTx: Integer; const Op: TOperation;
-      const Msg, Details: String);
+    procedure LogStep(Kind: TStepActionKind; PrimaryTx: Integer; const OpStr, Msg, Details: String);
 
     function CheckAndResolveDeadlock: Boolean;
     function WakeUpDelayedTransactions(const ReleasedItems: TStringDynArray): Boolean;
-    function ProcessDeferredQueueForTx(TxId: Integer): Boolean;
+    function ProcessDeferredQueueForTx(Tx: TTransaction): Boolean;
   public
-    constructor Create(Database: TDatabase; LockManager: TLockManager;
-      WFG: TWaitForGraph);
+    constructor Create(ADatabase: TDatabase; ALockManager: TLockManager; AWFG: TWaitForGraph);
     destructor Destroy; override;
 
-    { Inicialização do Escalonador com a História Inicial }
-    procedure LoadHistory(const AHistory: THistory);
+    { Inicialização e Controle }
+    procedure LoadHistory(AHistory: THistory);
     procedure Reset;
-
-    { Controle de Execução }
     function StepForward: Boolean;
     procedure RunToEnd;
 
-    { Consultas e Snapshots }
+    { Consultas }
     function IsFinished: Boolean;
     function GetSnapshot: TSchedulerSnapshot;
     function GetHFString(IncludeValues: Boolean = False): String;
     function GetOriginalHIString(IncludeValues: Boolean = False): String;
     function GetRemainingHIString(IncludeValues: Boolean = False): String;
+    function GetTransactionsSummary: String;
 
     { Propriedades }
+    property Database: TDatabase read FDatabase write FDatabase;
     property VictimCriterion: TVictimCriterion read FVictimCriterion write FVictimCriterion;
     property StepCounter: Integer read FStepCounter;
     property DeadlocksResolved: Integer read FDeadlocksResolved;
     property TotalRollbacks: Integer read FTotalRollbacks;
-    property OnStep: TOnStepEvent read FOnStep write FOnStep;
+    property FinalHistory: THistory read FFinalHistory;
+    property Transactions: TObjectList read FTransactions;
     property LogEntries: TStepLogArray read FLogEntries;
+    property OnStep: TOnStepEvent read FOnStep write FOnStep;
   end;
 
 implementation
 
-constructor TStrict2PLScheduler.Create(Database: TDatabase; LockManager: TLockManager;
-  WFG: TWaitForGraph);
+{ TTransaction }
+
+constructor TTransaction.Create(AId: Integer);
 begin
   inherited Create;
-  FDatabase := Database;
-  FLockManager := LockManager;
-  FWFG := WFG;
-  FVictimCriterion := vcFewestOpsInHF; // Critério padrão recomendado: menor perda de trabalho
+  FId := AId;
+  FState := tsNotStarted;
+  FStartOrder := 0;
+  FRestartCount := 0;
+  FOriginalOps := THistory.Create(True);  // Possui clones para reinício
+  FExecutedOps := THistory.Create(False); // Referências fracas (pertencem à HF)
+  FDeferredOps := THistory.Create(True);  // Possui operações retidas em delay
+  FBlockedOp := nil;
+  FWaitingForItem := '';
+  FWaitingForMode := lmNone;
+end;
+
+destructor TTransaction.Destroy;
+begin
+  FDeferredOps.Free;
+  FExecutedOps.Free;
+  FOriginalOps.Free;
+  inherited Destroy;
+end;
+
+procedure TTransaction.AddOriginalOp(AOp: TOperation);
+begin
+  FOriginalOps.Add(AOp.Clone);
+end;
+
+procedure TTransaction.EnterDelay(ABlockedOp: TOperation; const AItem: String; AMode: TLockMode);
+begin
+  FState := tsDelayed;
+  FBlockedOp := ABlockedOp;
+  FWaitingForItem := AItem;
+  FWaitingForMode := AMode;
+end;
+
+procedure TTransaction.WakeUp;
+begin
+  FState := tsActive;
+  FBlockedOp := nil;
+  FWaitingForItem := '';
+  FWaitingForMode := lmNone;
+end;
+
+procedure TTransaction.Commit;
+begin
+  FState := tsCommitted;
+  FBlockedOp := nil;
+  FWaitingForItem := '';
+  FWaitingForMode := lmNone;
+end;
+
+procedure TTransaction.Abort;
+begin
+  FState := tsAborted;
+  FBlockedOp := nil;
+  FWaitingForItem := '';
+  FWaitingForMode := lmNone;
+end;
+
+procedure TTransaction.ResetForRestart;
+begin
+  FState := tsNotStarted;
+  FBlockedOp := nil;
+  FWaitingForItem := '';
+  FWaitingForMode := lmNone;
+  FExecutedOps.Clear;
+  FDeferredOps.Clear;
+  Inc(FRestartCount);
+end;
+
+procedure TTransaction.RecordExecution(AOp: TOperation);
+begin
+  FExecutedOps.Add(AOp);
+end;
+
+procedure TTransaction.ClearExecutedOps;
+begin
+  FExecutedOps.Clear;
+end;
+
+{ TStrict2PLScheduler }
+
+constructor TStrict2PLScheduler.Create(ADatabase: TDatabase; ALockManager: TLockManager; AWFG: TWaitForGraph);
+begin
+  inherited Create;
+  FDatabase := ADatabase;
+  FLockManager := ALockManager;
+  FWFG := AWFG;
+  FVictimCriterion := vcFewestOpsInHF;
   FStepCounter := 0;
   FTxStartSequence := 0;
   FDeadlocksResolved := 0;
   FTotalRollbacks := 0;
-  SetLength(FInitialHistory, 0);
-  SetLength(FHIQueue, 0);
-  SetLength(FFinalHistory, 0);
-  SetLength(FTxControls, 0);
+  FInitialHistory := THistory.Create(True);
+  FHIQueue := THistory.Create(True); // Fila de despacho possui seus objetos
+  FFinalHistory := THistory.Create(True);
+  FTransactions := TObjectList.Create(True);
   SetLength(FLogEntries, 0);
 end;
 
 destructor TStrict2PLScheduler.Destroy;
 begin
-  SetLength(FInitialHistory, 0);
-  SetLength(FHIQueue, 0);
-  SetLength(FFinalHistory, 0);
-  SetLength(FTxControls, 0);
   SetLength(FLogEntries, 0);
+  FTransactions.Free;
+  FFinalHistory.Free;
+  FHIQueue.Free;
+  FInitialHistory.Free;
   inherited Destroy;
 end;
 
-function TStrict2PLScheduler.FindTxControlIndex(TxId: Integer): Integer;
+function TStrict2PLScheduler.FindTransaction(AId: Integer): TTransaction;
 var
   i: Integer;
+  tx: TTransaction;
 begin
-  for i := 0 to High(FTxControls) do
+  for i := 0 to FTransactions.Count - 1 do
   begin
-    if FTxControls[i].TxId = TxId then
-      Exit(i);
+    tx := TTransaction(FTransactions[i]);
+    if tx.Id = AId then
+      Exit(tx);
   end;
-  Result := -1;
+  Result := nil;
 end;
 
-function TStrict2PLScheduler.EnsureTxControl(TxId: Integer): Integer;
-var
-  idx: Integer;
+function TStrict2PLScheduler.EnsureTransaction(AId: Integer): TTransaction;
 begin
-  idx := FindTxControlIndex(TxId);
-  if idx < 0 then
+  Result := FindTransaction(AId);
+  if Result = nil then
   begin
-    idx := Length(FTxControls);
-    SetLength(FTxControls, idx + 1);
-    FTxControls[idx].TxId := TxId;
-    FTxControls[idx].State := tsNotStarted;
-    FTxControls[idx].StartOrder := 0;
-    FTxControls[idx].RestartCount := 0;
-    SetLength(FTxControls[idx].OriginalOps, 0);
-    SetLength(FTxControls[idx].ExecutedOps, 0);
-    SetLength(FTxControls[idx].DeferredOps, 0);
-    FTxControls[idx].HasBlockedOp := False;
-    FTxControls[idx].WaitingForItem := '';
-    FTxControls[idx].WaitingForMode := lmNone;
+    Result := TTransaction.Create(AId);
+    FTransactions.Add(Result);
   end;
-  Result := idx;
 end;
 
 function TStrict2PLScheduler.GetTxMetrics(TxId: Integer; out OpsInHF: Integer;
   out LocksHeld: Integer; out StartOrder: Integer): Boolean;
 var
-  idx: Integer;
+  tx: TTransaction;
 begin
-  idx := FindTxControlIndex(TxId);
-  if idx >= 0 then
+  tx := FindTransaction(TxId);
+  if tx <> nil then
   begin
-    OpsInHF := Length(FTxControls[idx].ExecutedOps);
+    OpsInHF := tx.ExecutedOps.Count;
     LocksHeld := FLockManager.GetLockCountForTx(TxId);
-    StartOrder := FTxControls[idx].StartOrder;
+    StartOrder := tx.StartOrder;
     Result := True;
   end
   else
@@ -205,93 +299,68 @@ begin
   end;
 end;
 
-procedure TStrict2PLScheduler.AddToHF(const Op: TOperation);
+procedure TStrict2PLScheduler.AddToHF(Op: TOperation);
 var
-  opCopy: TOperation;
-  idx: Integer;
+  tx: TTransaction;
 begin
-  opCopy := Op;
-  opCopy.ExecutionIndex := Length(FFinalHistory) + 1;
+  Op.ExecutionIndex := FFinalHistory.Count + 1;
+  FFinalHistory.Add(Op);
 
-  SetLength(FFinalHistory, Length(FFinalHistory) + 1);
-  FFinalHistory[High(FFinalHistory)] := opCopy;
-
-  idx := FindTxControlIndex(Op.TxId);
-  if idx >= 0 then
-  begin
-    SetLength(FTxControls[idx].ExecutedOps, Length(FTxControls[idx].ExecutedOps) + 1);
-    FTxControls[idx].ExecutedOps[High(FTxControls[idx].ExecutedOps)] := opCopy;
-  end;
+  tx := FindTransaction(Op.TxId);
+  if tx <> nil then
+    tx.RecordExecution(Op);
 end;
 
 procedure TStrict2PLScheduler.RemoveTxFromHF(TxId: Integer);
 var
-  newHF: THistory;
-  i, count: Integer;
-  idx: Integer;
+  i: Integer;
+  op: TOperation;
+  tx: TTransaction;
 begin
-  SetLength(newHF, 0);
-  count := 0;
-  for i := 0 to High(FFinalHistory) do
+  for i := FFinalHistory.Count - 1 downto 0 do
   begin
-    if FFinalHistory[i].TxId <> TxId then
-    begin
-      SetLength(newHF, count + 1);
-      newHF[count] := FFinalHistory[i];
-      newHF[count].ExecutionIndex := count + 1;
-      Inc(count);
-    end;
+    op := FFinalHistory[i];
+    if op.TxId = TxId then
+      FFinalHistory.List.Delete(i);
   end;
-  FFinalHistory := newHF;
 
-  idx := FindTxControlIndex(TxId);
-  if idx >= 0 then
-    SetLength(FTxControls[idx].ExecutedOps, 0);
+  // Reindexa ExecutionIndex da HF
+  for i := 0 to FFinalHistory.Count - 1 do
+    FFinalHistory[i].ExecutionIndex := i + 1;
+
+  tx := FindTransaction(TxId);
+  if tx <> nil then
+    tx.ClearExecutedOps;
 end;
 
 procedure TStrict2PLScheduler.RequeueAbortedTxInHI(TxId: Integer);
 var
-  newQueue: THistory;
-  i, count: Integer;
-  idx: Integer;
+  i: Integer;
+  tx: TTransaction;
 begin
-  idx := FindTxControlIndex(TxId);
-  if idx < 0 then Exit;
+  tx := FindTransaction(TxId);
+  if tx = nil then Exit;
 
-  // 1. Remove qualquer operação não executada de TxId que já estivesse na fila HI
-  SetLength(newQueue, 0);
-  count := 0;
-  for i := 0 to High(FHIQueue) do
+  // 1. Remove qualquer operação não executada de TxId da fila HI
+  for i := FHIQueue.Count - 1 downto 0 do
   begin
-    if FHIQueue[i].TxId <> TxId then
-    begin
-      SetLength(newQueue, count + 1);
-      newQueue[count] := FHIQueue[i];
-      Inc(count);
-    end;
+    if FHIQueue[i].TxId = TxId then
+      FHIQueue.List.Delete(i);
   end;
 
-  // 2. Insere a sequência completa original da transação abortada no FINAL da HI
-  for i := 0 to High(FTxControls[idx].OriginalOps) do
+  // 2. Insere a sequência completa original de TxId no final da HI
+  for i := 0 to tx.OriginalOps.Count - 1 do
   begin
-    SetLength(newQueue, count + 1);
-    newQueue[count] := FTxControls[idx].OriginalOps[i];
-    Inc(count);
+    FInitialHistory.Add(tx.OriginalOps[i].Clone);
+    FHIQueue.Add(tx.OriginalOps[i].Clone);
   end;
 
-  FHIQueue := newQueue;
-
-  // 3. Limpa filas de operações retidas e estados
-  SetLength(FTxControls[idx].DeferredOps, 0);
-  FTxControls[idx].HasBlockedOp := False;
-  FTxControls[idx].WaitingForItem := '';
-  FTxControls[idx].WaitingForMode := lmNone;
-  FTxControls[idx].State := tsNotStarted;
-  Inc(FTxControls[idx].RestartCount);
+  // 3. Prepara a transação para ser reiniciada
+  tx.ResetForRestart;
 end;
 
 procedure TStrict2PLScheduler.LogStep(Kind: TStepActionKind; PrimaryTx: Integer;
-  const Op: TOperation; const Msg, Details: String);
+  const OpStr, Msg, Details: String);
 var
   logIdx: Integer;
   entry: TStepLogEntry;
@@ -300,7 +369,7 @@ begin
   entry.StepNumber := FStepCounter;
   entry.Kind := Kind;
   entry.PrimaryTxId := PrimaryTx;
-  entry.Op := Op;
+  entry.OpString := OpStr;
   entry.Message := Msg;
   entry.Details := Details;
 
@@ -312,22 +381,20 @@ begin
     FOnStep(entry, GetSnapshot);
 end;
 
-procedure TStrict2PLScheduler.LoadHistory(const AHistory: THistory);
+procedure TStrict2PLScheduler.LoadHistory(AHistory: THistory);
 var
-  i, txIdx: Integer;
+  i: Integer;
+  tx: TTransaction;
 begin
   Reset;
-  FInitialHistory := Copy(AHistory);
-  FHIQueue := Copy(AHistory);
-
-  // Registra as operações originais de cada transação para suportar abort fiel
-  for i := 0 to High(AHistory) do
+  for i := 0 to AHistory.Count - 1 do
   begin
-    txIdx := EnsureTxControl(AHistory[i].TxId);
-    SetLength(FTxControls[txIdx].OriginalOps, Length(FTxControls[txIdx].OriginalOps) + 1);
-    FTxControls[txIdx].OriginalOps[High(FTxControls[txIdx].OriginalOps)] := AHistory[i];
+    FInitialHistory.Add(AHistory[i].Clone);
+    FHIQueue.Add(AHistory[i].Clone);
 
-    // Garante que variáveis utilizadas existam no banco
+    tx := EnsureTransaction(AHistory[i].TxId);
+    tx.AddOriginalOp(AHistory[i]);
+
     if AHistory[i].Item <> '' then
       FDatabase.EnsureVariable(AHistory[i].Item, 0);
   end;
@@ -339,9 +406,10 @@ begin
   FTxStartSequence := 0;
   FDeadlocksResolved := 0;
   FTotalRollbacks := 0;
-  SetLength(FHIQueue, 0);
-  SetLength(FFinalHistory, 0);
-  SetLength(FTxControls, 0);
+  FHIQueue.Clear;
+  FFinalHistory.Clear;
+  FInitialHistory.Clear;
+  FTransactions.Clear;
   SetLength(FLogEntries, 0);
   FDatabase.ResetToInitial;
   FLockManager.Clear;
@@ -357,37 +425,28 @@ var
   releasedItems: TStringDynArray;
   i: Integer;
   varsSummary: String;
-  dummyOp: TOperation;
-  txIdx: Integer;
+  tx: TTransaction;
 begin
   Result := False;
 
-  // Verifica se o Grafo de Espera contém ciclo de deadlock
   if not FWFG.DetectCycle(cycleNodes, cycleDesc) then
     Exit(False);
 
   Inc(FDeadlocksResolved);
   Inc(FTotalRollbacks);
 
-  // 1. Registra no log a detecção do deadlock
-  dummyOp.OpType := otAbort;
-  dummyOp.TxId := 0;
-  dummyOp.Item := '';
-  dummyOp.Value := 0;
-  dummyOp.HasExplicitValue := False;
-
-  LogStep(sakDeadlockDetected, 0, dummyOp,
+  LogStep(sakDeadlockDetected, 0, '',
     Format('DEADLOCK DETECTADO: Ciclo de espera [%s]', [cycleDesc]),
-    'O Grafo de Espera (WFG) identificou uma dependência circular intransponível.');
+    'O Grafo de Espera (WFG) identificou uma dependência circular.');
 
-  // 2. Seleciona a vítima segundo o critério configurado
+  // Seleciona a vítima conforme o critério
   victimTx := FWFG.SelectVictim(cycleNodes, FVictimCriterion, @GetTxMetrics, explanation);
 
-  txIdx := FindTxControlIndex(victimTx);
-  if txIdx >= 0 then
-    FTxControls[txIdx].State := tsAborted;
+  tx := FindTransaction(victimTx);
+  if tx <> nil then
+    tx.Abort;
 
-  // 3. Rollback no Banco de Dados em Memória
+  // 1. Rollback no Banco de Dados
   FDatabase.Rollback(victimTx, rolledBackVars);
   varsSummary := '';
   for i := 0 to High(rolledBackVars) do
@@ -397,26 +456,24 @@ begin
   end;
   if varsSummary = '' then varsSummary := 'Nenhuma escrita precisou ser desfeita';
 
-  // 4. Retira da HF todas as operações da transação vítima
+  // 2. Retira operações da vítima da HF
   RemoveTxFromHF(victimTx);
 
-  // 5. Libera todos os locks detidos pela vítima
+  // 3. Libera locks da vítima
   FLockManager.ReleaseAllLocks(victimTx, releasedItems);
 
-  // 6. Remove a vítima do Grafo de Espera
+  // 4. Remove vítima do WFG
   FWFG.RemoveAllEdgesForTx(victimTx);
 
-  // 7. Reinclui a transação vítima no final da HI
+  // 5. Reinclui vítima no final da HI
   RequeueAbortedTxInHI(victimTx);
 
-  // 8. Registra o abort e o rollback no log
-  dummyOp.TxId := victimTx;
-  LogStep(sakVictimAbortedAndRolled, victimTx, dummyOp,
+  LogStep(sakVictimAbortedAndRolled, victimTx, Format('a%d', [victimTx]),
     Format('Vítima T%d abortada e revertida. Operações retiradas da HF e reinseridas no final da HI.', [victimTx]),
     Format('Critério aplicado: %s%sExplicação: %s%sRollback no BD: %s',
       [VictimCriterionToStr(FVictimCriterion), sLineBreak, explanation, sLineBreak, varsSummary]));
 
-  // 9. Com os locks da vítima liberados, verifica se alguma transação em espera pode acordar
+  // 6. Desperta transações que aguardavam os locks liberados pela vítima
   WakeUpDelayedTransactions(releasedItems);
 
   Result := True;
@@ -426,10 +483,10 @@ function TStrict2PLScheduler.WakeUpDelayedTransactions(const ReleasedItems: TStr
 var
   i: Integer;
   item: String;
-  grantedTx: Integer;
+  grantedTxId: Integer;
   grantedMode: TLockMode;
   grantedOp: TOperation;
-  txIdx: Integer;
+  tx: TTransaction;
   wVal: Integer;
   anyWoken: Boolean;
 begin
@@ -439,48 +496,40 @@ begin
   begin
     item := ReleasedItems[i];
 
-    // Tenta conceder o lock para os requisitantes na fila FIFO do item
-    while FLockManager.TryGrantNextWaiter(item, grantedTx, grantedMode, grantedOp) do
+    while FLockManager.TryGrantNextWaiter(item, grantedTxId, grantedMode, grantedOp) do
     begin
-      txIdx := FindTxControlIndex(grantedTx);
-      if txIdx >= 0 then
+      tx := FindTransaction(grantedTxId);
+      if (tx <> nil) and (grantedOp <> nil) then
       begin
         // Executa a operação que estava retida
-        if grantedOp.OpType = otRead then
+        if grantedOp is TReadOperation then
+          FDatabase.Read(grantedTxId, grantedOp.Item)
+        else if grantedOp is TWriteOperation then
         begin
-          FDatabase.Read(grantedTx, grantedOp.Item);
-        end
-        else if grantedOp.OpType = otWrite then
-        begin
-          if grantedOp.HasExplicitValue then
-            wVal := FDatabase.Write(grantedTx, grantedOp.Item, grantedOp.Value)
+          if TWriteOperation(grantedOp).HasExplicitValue then
+            wVal := FDatabase.Write(grantedTxId, grantedOp.Item, TWriteOperation(grantedOp).Value)
           else
-            wVal := FDatabase.WriteAuto(grantedTx, grantedOp.Item);
-          grantedOp.Value := wVal;
-          grantedOp.HasExplicitValue := True;
+            wVal := FDatabase.WriteAuto(grantedTxId, grantedOp.Item);
+          TWriteOperation(grantedOp).Value := wVal;
+          TWriteOperation(grantedOp).HasExplicitValue := True;
         end;
 
         // Adiciona à HF
         AddToHF(grantedOp);
 
-        // Remove transação do estado DELAY
-        FTxControls[txIdx].State := tsActive;
-        FTxControls[txIdx].HasBlockedOp := False;
-        FTxControls[txIdx].WaitingForItem := '';
-        FTxControls[txIdx].WaitingForMode := lmNone;
+        // Desbloqueia a transação
+        tx.WakeUp;
+        FWFG.RemoveEdgesFrom(grantedTxId);
 
-        // Remove arestas de espera no WFG
-        FWFG.RemoveEdgesFrom(grantedTx);
-
-        LogStep(sakWakeUpAndExecute, grantedTx, grantedOp,
+        LogStep(sakWakeUpAndExecute, grantedTxId, grantedOp.ToString(True),
           Format('T%d DESBLOQUEADA: Lock %s em "%s" concedido! Operação %s executada e posta na HF.',
-            [grantedTx, LockModeToStr(grantedMode), item, grantedOp.ToString(True)]),
-          Format('A liberação do lock em "%s" permitiu desobstruir T%d da fila de espera.', [item, grantedTx]));
+            [grantedTxId, LockModeToStr(grantedMode), item, grantedOp.ToString(True)]),
+          Format('A liberação do lock em "%s" permitiu desobstruir T%d da fila.', [item, grantedTxId]));
 
         anyWoken := True;
 
-        // Se a transação tinha operações subsequentes retidas na fila, tenta executá-las
-        ProcessDeferredQueueForTx(grantedTx);
+        // Processa operações subsequentes retidas na fila interna da transação
+        ProcessDeferredQueueForTx(tx);
       end;
     end;
   end;
@@ -488,107 +537,88 @@ begin
   Result := anyWoken;
 end;
 
-function TStrict2PLScheduler.ProcessDeferredQueueForTx(TxId: Integer): Boolean;
+function TStrict2PLScheduler.ProcessDeferredQueueForTx(Tx: TTransaction): Boolean;
 var
-  txIdx, count: Integer;
   op: TOperation;
   reqRes: TLockRequestResult;
   conflictTxIds: TIntegerDynArray;
   conflictModes: array of TLockMode;
-  k: Integer;
-  wVal: Integer;
+  k, wVal: Integer;
   releasedItems: TStringDynArray;
 begin
   Result := True;
-  txIdx := FindTxControlIndex(TxId);
-  if (txIdx < 0) or (FTxControls[txIdx].State <> tsActive) then Exit(False);
+  if (Tx = nil) or (Tx.State <> tsActive) then Exit(False);
 
-  // Executa enquanto houver operações subsequentes retidas e a transação permanecer ativa
-  while (Length(FTxControls[txIdx].DeferredOps) > 0) and (FTxControls[txIdx].State = tsActive) do
+  while (Tx.DeferredOps.Count > 0) and (Tx.State = tsActive) do
   begin
-    // Retira a primeira da fila interna da transação
-    op := FTxControls[txIdx].DeferredOps[0];
-    count := Length(FTxControls[txIdx].DeferredOps);
-    for k := 0 to count - 2 do
-      FTxControls[txIdx].DeferredOps[k] := FTxControls[txIdx].DeferredOps[k + 1];
-    SetLength(FTxControls[txIdx].DeferredOps, count - 1);
+    op := Tx.DeferredOps.PopFront;
+    if op = nil then Break;
 
-    // Avalia a operação
-    if op.OpType = otRead then
+    if op is TReadOperation then
     begin
       SetLength(conflictModes, 10);
-      reqRes := FLockManager.RequestLock(TxId, op.Item, lmShared, op, conflictTxIds, conflictModes);
+      reqRes := FLockManager.RequestLock(Tx.Id, op.Item, lmShared, op, conflictTxIds, conflictModes);
       if reqRes in [lrrGranted, lrrAlreadyHeld] then
       begin
-        FDatabase.Read(TxId, op.Item);
+        FDatabase.Read(Tx.Id, op.Item);
         AddToHF(op);
-        LogStep(sakLockGrantedAndExecuted, TxId, op,
-          Format('T%d executou operação retida %s -> Adicionada à HF.', [TxId, op.ToString]),
+        LogStep(sakLockGrantedAndExecuted, Tx.Id, op.ToString,
+          Format('T%d executou operação retida %s -> Adicionada à HF.', [Tx.Id, op.ToString]),
           'Transação desobstruída prosseguiu com sua próxima instrução.');
       end
       else
       begin
-        // Conflito novamente: volta para DELAY
-        FTxControls[txIdx].State := tsDelayed;
-        FTxControls[txIdx].HasBlockedOp := True;
-        FTxControls[txIdx].BlockedOp := op;
-        FTxControls[txIdx].WaitingForItem := op.Item;
-        FTxControls[txIdx].WaitingForMode := lmShared;
-        FLockManager.EnqueueWait(TxId, op.Item, lmShared, op);
+        Tx.EnterDelay(op, op.Item, lmShared);
+        FLockManager.EnqueueWait(Tx.Id, op.Item, lmShared, op);
         for k := 0 to High(conflictTxIds) do
-          FWFG.AddEdge(TxId, conflictTxIds[k], op.Item, lmShared, conflictModes[k]);
-        LogStep(sakDelayConflict, TxId, op,
-          Format('T%d bloqueou novamente em %s -> DELAY.', [TxId, op.ToString]),
+          FWFG.AddEdge(Tx.Id, conflictTxIds[k], op.Item, lmShared, conflictModes[k]);
+        LogStep(sakDelayConflict, Tx.Id, op.ToString,
+          Format('T%d bloqueou novamente em %s -> DELAY.', [Tx.Id, op.ToString]),
           'Operação subsequente encontrou novo conflito de lock.');
         CheckAndResolveDeadlock;
         Break;
       end;
     end
-    else if op.OpType = otWrite then
+    else if op is TWriteOperation then
     begin
       SetLength(conflictModes, 10);
-      reqRes := FLockManager.RequestLock(TxId, op.Item, lmExclusive, op, conflictTxIds, conflictModes);
+      reqRes := FLockManager.RequestLock(Tx.Id, op.Item, lmExclusive, op, conflictTxIds, conflictModes);
       if reqRes in [lrrGranted, lrrAlreadyHeld, lrrUpgraded] then
       begin
-        if op.HasExplicitValue then
-          wVal := FDatabase.Write(TxId, op.Item, op.Value)
+        if TWriteOperation(op).HasExplicitValue then
+          wVal := FDatabase.Write(Tx.Id, op.Item, TWriteOperation(op).Value)
         else
-          wVal := FDatabase.WriteAuto(TxId, op.Item);
-        op.Value := wVal;
-        op.HasExplicitValue := True;
+          wVal := FDatabase.WriteAuto(Tx.Id, op.Item);
+        TWriteOperation(op).Value := wVal;
+        TWriteOperation(op).HasExplicitValue := True;
         AddToHF(op);
-        LogStep(sakLockGrantedAndExecuted, TxId, op,
-          Format('T%d executou operação retida %s -> Adicionada à HF.', [TxId, op.ToString(True)]),
+        LogStep(sakLockGrantedAndExecuted, Tx.Id, op.ToString(True),
+          Format('T%d executou operação retida %s -> Adicionada à HF.', [Tx.Id, op.ToString(True)]),
           'Escrita subsequente concluída.');
       end
       else
       begin
-        FTxControls[txIdx].State := tsDelayed;
-        FTxControls[txIdx].HasBlockedOp := True;
-        FTxControls[txIdx].BlockedOp := op;
-        FTxControls[txIdx].WaitingForItem := op.Item;
-        FTxControls[txIdx].WaitingForMode := lmExclusive;
-        FLockManager.EnqueueWait(TxId, op.Item, lmExclusive, op);
+        Tx.EnterDelay(op, op.Item, lmExclusive);
+        FLockManager.EnqueueWait(Tx.Id, op.Item, lmExclusive, op);
         for k := 0 to High(conflictTxIds) do
-          FWFG.AddEdge(TxId, conflictTxIds[k], op.Item, lmExclusive, conflictModes[k]);
-        LogStep(sakDelayConflict, TxId, op,
-          Format('T%d bloqueou novamente em %s -> DELAY.', [TxId, op.ToString]),
+          FWFG.AddEdge(Tx.Id, conflictTxIds[k], op.Item, lmExclusive, conflictModes[k]);
+        LogStep(sakDelayConflict, Tx.Id, op.ToString,
+          Format('T%d bloqueou novamente em %s -> DELAY.', [Tx.Id, op.ToString]),
           'Escrita subsequente encontrou conflito de lock.');
         CheckAndResolveDeadlock;
         Break;
       end;
     end
-    else if op.OpType = otCommit then
+    else if op is TCommitOperation then
     begin
-      // Commit
       AddToHF(op);
-      FTxControls[txIdx].State := tsCommitted;
-      FDatabase.Commit(TxId);
-      FLockManager.ReleaseAllLocks(TxId, releasedItems);
-      FWFG.RemoveAllEdgesForTx(TxId);
-      LogStep(sakCommitAndRelease, TxId, op,
-        Format('COMMIT T%d: Operação retida c%d executada. Locks liberados.', [TxId, TxId]),
-        Format('Transação T%d comitou. Locks liberados nos itens: %d.', [TxId, Length(releasedItems)]));
+      Tx.Commit;
+      FDatabase.Commit(Tx.Id);
+      FLockManager.ReleaseAllLocks(Tx.Id, releasedItems);
+      FWFG.RemoveAllEdgesForTx(Tx.Id);
+      LogStep(sakCommitAndRelease, Tx.Id, op.ToString,
+        Format('COMMIT T%d: c%d executada. Locks liberados.', [Tx.Id, Tx.Id]),
+        Format('Transação T%d comitou. Locks liberados em %d itens.', [Tx.Id, Length(releasedItems)]));
       WakeUpDelayedTransactions(releasedItems);
       Break;
     end;
@@ -598,68 +628,54 @@ end;
 function TStrict2PLScheduler.StepForward: Boolean;
 var
   op: TOperation;
-  txIdx, i, k: Integer;
+  tx: TTransaction;
   reqRes: TLockRequestResult;
   conflictTxIds: TIntegerDynArray;
   conflictModes: array of TLockMode;
-  wVal: Integer;
+  k, wVal: Integer;
   releasedItems: TStringDynArray;
   conflictsStr: String;
 begin
-  FillChar(op, SizeOf(op), 0);
   if IsFinished then
   begin
-    LogStep(sakSimulationFinished, 0, op,
-      'SIMULAÇÃO CONCLUÍDA: Todas as transações foram comitadas e a HF está completa.',
-      Format('Total de operações na HF: %d | Deadlocks tratados: %d',
-        [Length(FFinalHistory), FDeadlocksResolved]));
+    LogStep(sakSimulationFinished, 0, '',
+      'SIMULAÇÃO CONCLUÍDA: Todas as transações comitadas e HF finalizada.',
+      Format('Total na HF: %d | Deadlocks tratados: %d', [FFinalHistory.Count, FDeadlocksResolved]));
     Exit(False);
   end;
 
-  // Se não há operações na fila HI mas há transações em DELAY, verifica se há deadlock residual
-  if Length(FHIQueue) = 0 then
+  if FHIQueue.Count = 0 then
   begin
     if CheckAndResolveDeadlock then
       Exit(True);
-
-    // Se não há deadlocks e HI está vazia, terminou
     Exit(False);
   end;
 
-  // Retira a próxima operação da fila da HI
-  op := FHIQueue[0];
-  for i := 0 to High(FHIQueue) - 1 do
-    FHIQueue[i] := FHIQueue[i + 1];
-  SetLength(FHIQueue, Length(FHIQueue) - 1);
+  op := FHIQueue.PopFront;
+  if op = nil then Exit(False);
 
-  txIdx := EnsureTxControl(op.TxId);
+  tx := EnsureTransaction(op.TxId);
 
-  // Registra momento de início da transação se for sua primeira operação
-  if FTxControls[txIdx].State = tsNotStarted then
+  // Registra momento de início se primeira operação
+  if tx.State = tsNotStarted then
   begin
     Inc(FTxStartSequence);
-    FTxControls[txIdx].StartOrder := FTxStartSequence;
-    FTxControls[txIdx].State := tsActive;
+    tx.StartOrder := FTxStartSequence;
+    tx.State := tsActive;
   end;
 
-  // CASO A: A transação já está em DELAY aguardando liberação de lock anterior
-  if FTxControls[txIdx].State = tsDelayed then
+  // CASO A: Transação já está em DELAY -> retém operação em sua fila interna
+  if tx.State = tsDelayed then
   begin
-    // Operações de uma mesma transação devem ser estritamente sequenciais!
-    // A nova operação fica retida na fila interna da transação até ela ser desbloqueada.
-    SetLength(FTxControls[txIdx].DeferredOps, Length(FTxControls[txIdx].DeferredOps) + 1);
-    FTxControls[txIdx].DeferredOps[High(FTxControls[txIdx].DeferredOps)] := op;
-
-    LogStep(sakDelayQueueSubsequent, op.TxId, op,
-      Format('Operação %s RETIDA na fila de T%d pois a transação está em DELAY.',
-        [op.ToString, op.TxId]),
-      Format('T%d está bloqueada aguardando lock em "%s". A operação %s aguarda sua vez.',
-        [op.TxId, FTxControls[txIdx].WaitingForItem, op.ToString]));
+    tx.DeferredOps.Add(op);
+    LogStep(sakDelayQueueSubsequent, op.TxId, op.ToString,
+      Format('Operação %s RETIDA na fila de T%d pois a transação está em DELAY.', [op.ToString, op.TxId]),
+      Format('T%d está aguardando lock em "%s". A instrução %s aguarda.', [op.TxId, tx.WaitingForItem, op.ToString]));
     Exit(True);
   end;
 
-  // CASO B: Transação Ativa executando Leitura (r)
-  if op.OpType = otRead then
+  // CASO B: Operação de Leitura (r)
+  if op is TReadOperation then
   begin
     SetLength(conflictModes, 10);
     reqRes := FLockManager.RequestLock(op.TxId, op.Item, lmShared, op, conflictTxIds, conflictModes);
@@ -668,28 +684,20 @@ begin
     begin
       FDatabase.Read(op.TxId, op.Item);
       AddToHF(op);
-
       if reqRes = lrrGranted then
-        LogStep(sakLockGrantedAndExecuted, op.TxId, op,
+        LogStep(sakLockGrantedAndExecuted, op.TxId, op.ToString,
           Format('Lock Compartilhado S(%s) CONCEDIDO para T%d. %s executada e posta na HF.',
             [op.Item, op.TxId, op.ToString]),
           Format('Protocolo 2PL Strict: Leitura autorizada no dado "%s".', [op.Item]))
       else
-        LogStep(sakLockAlreadyHeld, op.TxId, op,
-          Format('T%d já possuía lock em "%s". %s executada e posta na HF.',
-            [op.TxId, op.Item, op.ToString]),
-          'Nenhuma alteração de bloqueio necessária.');
+        LogStep(sakLockAlreadyHeld, op.TxId, op.ToString,
+          Format('T%d já possuía lock em "%s". %s executada e posta na HF.', [op.TxId, op.Item, op.ToString]),
+          'Lock já detido.');
       Exit(True);
     end
     else
     begin
-      // Conflito: transação entra em DELAY
-      FTxControls[txIdx].State := tsDelayed;
-      FTxControls[txIdx].HasBlockedOp := True;
-      FTxControls[txIdx].BlockedOp := op;
-      FTxControls[txIdx].WaitingForItem := op.Item;
-      FTxControls[txIdx].WaitingForMode := lmShared;
-
+      tx.EnterDelay(op, op.Item, lmShared);
       FLockManager.EnqueueWait(op.TxId, op.Item, lmShared, op);
 
       conflictsStr := '';
@@ -700,59 +708,52 @@ begin
         conflictsStr := conflictsStr + Format('T%d(%s)', [conflictTxIds[k], LockModeToStr(conflictModes[k])]);
       end;
 
-      LogStep(sakDelayConflict, op.TxId, op,
-        Format('CONFLITO: T%d solicitou S(%s), mas "%s" está retido por [%s] -> T%d entra em DELAY.',
-          [op.TxId, op.Item, op.Item, conflictsStr, op.TxId]),
-        Format('Arestas adicionadas ao Grafo de Espera. Operação %s aguardando liberação.', [op.ToString]));
+      LogStep(sakDelayConflict, op.TxId, op.ToString,
+        Format('CONFLITO: T%d solicitou S(%s), mas retido por [%s] -> T%d entra em DELAY.',
+          [op.TxId, op.Item, conflictsStr, op.TxId]),
+        Format('Arestas adicionadas ao WFG. Operação %s aguardando.', [op.ToString]));
 
       CheckAndResolveDeadlock;
       Exit(True);
     end;
   end;
 
-  // CASO C: Transação Ativa executando Escrita (w)
-  if op.OpType = otWrite then
+  // CASO C: Operação de Escrita (w)
+  if op is TWriteOperation then
   begin
     SetLength(conflictModes, 10);
     reqRes := FLockManager.RequestLock(op.TxId, op.Item, lmExclusive, op, conflictTxIds, conflictModes);
 
     if reqRes in [lrrGranted, lrrAlreadyHeld, lrrUpgraded] then
     begin
-      if op.HasExplicitValue then
-        wVal := FDatabase.Write(op.TxId, op.Item, op.Value)
+      if TWriteOperation(op).HasExplicitValue then
+        wVal := FDatabase.Write(op.TxId, op.Item, TWriteOperation(op).Value)
       else
         wVal := FDatabase.WriteAuto(op.TxId, op.Item);
-      op.Value := wVal;
-      op.HasExplicitValue := True;
+      TWriteOperation(op).Value := wVal;
+      TWriteOperation(op).HasExplicitValue := True;
 
       AddToHF(op);
 
       if reqRes = lrrUpgraded then
-        LogStep(sakLockUpgradeGranted, op.TxId, op,
+        LogStep(sakLockUpgradeGranted, op.TxId, op.ToString(True),
           Format('UPGRADE DE LOCK: T%d elevou S(%s) para X(%s). %s executada e posta na HF.',
             [op.TxId, op.Item, op.Item, op.ToString(True)]),
-          Format('T%d era o único detentor de S(%s); upgrade exclusivo autorizado.', [op.TxId, op.Item]))
+          'Único detentor de S; upgrade exclusivo autorizado.')
       else if reqRes = lrrGranted then
-        LogStep(sakLockGrantedAndExecuted, op.TxId, op,
+        LogStep(sakLockGrantedAndExecuted, op.TxId, op.ToString(True),
           Format('Lock Exclusivo X(%s) CONCEDIDO para T%d. %s executada e posta na HF.',
             [op.Item, op.TxId, op.ToString(True)]),
-          Format('Dado "%s" atualizado para %d no banco de dados em memória.', [op.Item, wVal]))
+          Format('Dado "%s" atualizado para %d no banco em memória.', [op.Item, wVal]))
       else
-        LogStep(sakLockAlreadyHeld, op.TxId, op,
-          Format('T%d já possuía lock exclusivo em "%s". %s executada e posta na HF.',
-            [op.TxId, op.Item, op.ToString(True)]),
-          Format('Dado "%s" atualizado para %d.', [op.Item, wVal]));
+        LogStep(sakLockAlreadyHeld, op.TxId, op.ToString(True),
+          Format('T%d já detinha lock exclusivo em "%s". %s executada.', [op.TxId, op.Item, op.ToString(True)]),
+          'Dado atualizado.');
       Exit(True);
     end
     else
     begin
-      // Conflito de escrita: coloca em DELAY
-      FTxControls[txIdx].State := tsDelayed;
-      FTxControls[txIdx].HasBlockedOp := True;
-      FTxControls[txIdx].BlockedOp := op;
-      FTxControls[txIdx].WaitingForItem := op.Item;
-      FTxControls[txIdx].WaitingForMode := lmExclusive;
-
+      tx.EnterDelay(op, op.Item, lmExclusive);
       FLockManager.EnqueueWait(op.TxId, op.Item, lmExclusive, op);
 
       conflictsStr := '';
@@ -763,40 +764,30 @@ begin
         conflictsStr := conflictsStr + Format('T%d(%s)', [conflictTxIds[k], LockModeToStr(conflictModes[k])]);
       end;
 
-      LogStep(sakDelayConflict, op.TxId, op,
-        Format('CONFLITO: T%d solicitou X(%s), mas há bloqueios incompatíveis com [%s] -> T%d entra em DELAY.',
+      LogStep(sakDelayConflict, op.TxId, op.ToString,
+        Format('CONFLITO: T%d solicitou X(%s), incompatível com [%s] -> T%d entra em DELAY.',
           [op.TxId, op.Item, conflictsStr, op.TxId]),
-        Format('Arestas de espera adicionadas ao WFG. Operação %s retida.', [op.ToString]));
+        Format('Arestas de espera no WFG. Operação %s retida.', [op.ToString]));
 
       CheckAndResolveDeadlock;
       Exit(True);
     end;
   end;
 
-  // CASO D: Transação executando Commit (c)
-  if op.OpType = otCommit then
+  // CASO D: Operação de Commit (c)
+  if op is TCommitOperation then
   begin
-    // 1. Coloca o commit na HF
     AddToHF(op);
-
-    // 2. Marca a transação como Comitted
-    FTxControls[txIdx].State := tsCommitted;
-
-    // 3. Efetiva dados no banco
+    tx.Commit;
     FDatabase.Commit(op.TxId);
-
-    // 4. Strict 2PL: Libera TODOS os locks da transação
     FLockManager.ReleaseAllLocks(op.TxId, releasedItems);
-
-    // 5. Remove transação do WFG
     FWFG.RemoveAllEdgesForTx(op.TxId);
 
-    LogStep(sakCommitAndRelease, op.TxId, op,
-      Format('COMMIT T%d: c%d adicionado à HF. Todos os locks de T%d foram LIBERADOS (%d itens).',
+    LogStep(sakCommitAndRelease, op.TxId, op.ToString,
+      Format('COMMIT T%d: c%d adicionado à HF. Todos os locks de T%d LIBERADOS (%d itens).',
         [op.TxId, op.TxId, op.TxId, Length(releasedItems)]),
-      Format('Protocolo 2PL Strict: Locks mantidos até o commit foram liberados. Avaliando transações em DELAY...', []));
+      'Strict 2PL: Bloqueios mantidos até o commit liberados. Despertando transações...');
 
-    // 6. Verifica transações em DELAY que aguardavam estes itens
     WakeUpDelayedTransactions(releasedItems);
     Exit(True);
   end;
@@ -806,11 +797,10 @@ end;
 
 procedure TStrict2PLScheduler.RunToEnd;
 var
-  maxSteps, steps: Integer;
+  steps: Integer;
 begin
-  maxSteps := 50000;
   steps := 0;
-  while (not IsFinished) and (steps < maxSteps) do
+  while (not IsFinished) and (steps < 50000) do
   begin
     Inc(steps);
     if not StepForward then
@@ -821,21 +811,33 @@ end;
 function TStrict2PLScheduler.IsFinished: Boolean;
 var
   i: Integer;
+  tx: TTransaction;
 begin
-  // Se ainda há operações na fila da HI, não finalizou
-  if Length(FHIQueue) > 0 then
-    Exit(False);
+  if FHIQueue.Count > 0 then Exit(False);
 
-  // Se há alguma transação com operações retidas em sua fila interna, não finalizou
-  for i := 0 to High(FTxControls) do
+  for i := 0 to FTransactions.Count - 1 do
   begin
-    if Length(FTxControls[i].DeferredOps) > 0 then
-      Exit(False);
-    if FTxControls[i].State = tsDelayed then
+    tx := TTransaction(FTransactions[i]);
+    if (tx.DeferredOps.Count > 0) or (tx.State = tsDelayed) then
       Exit(False);
   end;
 
   Result := True;
+end;
+
+function TStrict2PLScheduler.GetTransactionsSummary: String;
+var
+  i: Integer;
+  tx: TTransaction;
+begin
+  Result := '';
+  for i := 0 to FTransactions.Count - 1 do
+  begin
+    tx := TTransaction(FTransactions[i]);
+    if Result <> '' then Result := Result + sLineBreak;
+    Result := Result + Format('  • T%-2d : %s | Ops na HF: %d | Reinícios: %d',
+      [tx.Id, TxStateToStr(tx.State), tx.ExecutedOps.Count, tx.RestartCount]);
+  end;
 end;
 
 function TStrict2PLScheduler.GetSnapshot: TSchedulerSnapshot;
@@ -852,17 +854,17 @@ begin
   end
   else
   begin
-    Result.CurrentActionMessage := 'Simulador pronto para execução.';
+    Result.CurrentActionMessage := 'Simulador pronto.';
     Result.CurrentActionDetails := '';
     Result.LastActionKind := sakSimulationFinished;
   end;
 
-  Result.InitialHistoryRemaining := FHIQueue;
-  Result.FinalHistory := FFinalHistory;
+  Result.InitialHistoryRemaining := FHIQueue.ToString;
+  Result.FinalHistory := FFinalHistory.ToString(True);
   Result.FormattedLockTable := FLockManager.GetFormattedLockTable;
   Result.FormattedWFG := FWFG.GetFormattedGraph;
   Result.FormattedDatabase := FDatabase.GetVariablesFormatted;
-  Result.Transactions := FTxControls;
+  Result.TransactionsSummary := GetTransactionsSummary;
   Result.IsFinished := IsFinished;
   Result.DeadlocksResolved := FDeadlocksResolved;
   Result.TotalRollbacks := FTotalRollbacks;
@@ -870,17 +872,17 @@ end;
 
 function TStrict2PLScheduler.GetHFString(IncludeValues: Boolean): String;
 begin
-  Result := HistoryToString(FFinalHistory, IncludeValues);
+  Result := FFinalHistory.ToString(IncludeValues);
 end;
 
 function TStrict2PLScheduler.GetOriginalHIString(IncludeValues: Boolean): String;
 begin
-  Result := HistoryToString(FInitialHistory, IncludeValues);
+  Result := FInitialHistory.ToString(IncludeValues);
 end;
 
 function TStrict2PLScheduler.GetRemainingHIString(IncludeValues: Boolean): String;
 begin
-  Result := HistoryToString(FHIQueue, IncludeValues);
+  Result := FHIQueue.ToString(IncludeValues);
 end;
 
 end.

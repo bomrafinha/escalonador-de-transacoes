@@ -136,29 +136,127 @@ Ao término da execução, é gerado um sumário com:
 
 ---
 
-## 5. Estruturas de Dados Utilizadas
+## 5. Estruturas de Dados e Arquitetura Orientada a Objetos (OO)
 
-O sistema foi arquitetado de forma modular em Object Pascal, utilizando registros avançados (*advanced records*) e classes para modelar as entidades conceituais do SGBD:
+O projeto foi inteiramente concebido segundo os princípios da **Orientação a Objetos (OO)** pura em Object Pascal, utilizando encapsulamento, herança, polimorfismo e gerenciamento de ciclo de vida através de classes (`class`) e coleções de objetos gerenciadas (`TObjectList`).
 
-### 5.1. Operações e Histórias (`uTypes.pas`)
-```pascal
-type
-  TOpType = (otRead, otWrite, otCommit, otAbort);
-  TLockMode = (lmNone, lmShared, lmExclusive);
-  TTransactionState = (tsNotStarted, tsActive, tsDelayed, tsCommitted, tsAborted);
+### 5.1. Diagrama de Classes (UML)
 
-  TOperation = record
-    OpType: TOpType;          // Leitura, Escrita, Commit, Abort
-    TxId: Integer;            // ID numérico da transação (ex: 1 para T1)
-    Item: String;             // Variável/Dado (ex: 'x', 'y')
-    Value: Integer;           // Valor associado (para escrita)
-    HasExplicitValue: Boolean;// Indica se o valor foi informado
-    OriginalIndex: Integer;   // Posição original na HI
-    ExecutionIndex: Integer;  // Ordem de execução na HF
-    function ToString(IncludeValue: Boolean = False): String;
-  end;
+```mermaid
+classDiagram
+    class TOperation {
+        <<abstract>>
+        #FTxId: Integer
+        #FItem: String
+        #FOriginalIndex: Integer
+        #FExecutionIndex: Integer
+        +GetOpType()* TOpType
+        +RequiredLockMode()* TLockMode
+        +ToString(IncludeValue: Boolean)* String
+        +Clone()* TOperation
+    }
+    class TReadOperation {
+        +GetOpType() TOpType
+        +RequiredLockMode() TLockMode
+        +ToString() String
+    }
+    class TWriteOperation {
+        -FValue: Integer
+        -FHasExplicitValue: Boolean
+        +GetOpType() TOpType
+        +RequiredLockMode() TLockMode
+        +ToString() String
+    }
+    class TCommitOperation {
+        +GetOpType() TOpType
+        +RequiredLockMode() TLockMode
+        +ToString() String
+    }
+    class TAbortOperation {
+        +GetOpType() TOpType
+        +RequiredLockMode() TLockMode
+        +ToString() String
+    }
 
-  THistory = array of TOperation;
+    TOperation <|-- TReadOperation
+    TOperation <|-- TWriteOperation
+    TOperation <|-- TCommitOperation
+    TOperation <|-- TAbortOperation
+
+    class THistory {
+        -FList: TObjectList
+        +Add(Op: TOperation)
+        +PopFront() TOperation
+        +RemoveByTxId(TxId: Integer)
+        +Clone() THistory
+        +ToString() String
+    }
+
+    class TTransaction {
+        -FId: Integer
+        -FState: TTransactionState
+        -FOriginalOps: THistory
+        -FExecutedOps: THistory
+        -FDeferredOps: THistory
+        -FBlockedOp: TOperation
+        +EnterDelay(Op, Item, Mode)
+        +WakeUp()
+        +Commit()
+        +Abort()
+        +ResetForRestart()
+    }
+
+    class TResourceLock {
+        -FItemName: String
+        -FHolders: TObjectList
+        -FWaitQueue: TObjectList
+        +RequestLock(...) TLockRequestResult
+        +ReleaseLock(TxId) Boolean
+        +TryGrantNextWaiter(...) Boolean
+    }
+
+    class TLockManager {
+        -FResources: TObjectList
+        +RequestLock(...)
+        +ReleaseAllLocks(...)
+        +TryGrantNextWaiter(...)
+    }
+
+    class TDatabase {
+        -FVars: TObjectList
+        -FUndoLog: TObjectList
+        +Read(TxId, VarName) Integer
+        +Write(TxId, VarName, Val) Integer
+        +Commit(TxId)
+        +Rollback(TxId)
+    }
+
+    class TWaitForGraph {
+        -FEdges: TObjectList
+        +AddEdge(FromTx, ToTx, ...)
+        +DetectCycle(...) Boolean
+        +SelectVictim(...) Integer
+    }
+
+    class TStrict2PLScheduler {
+        -FDatabase: TDatabase
+        -FLockManager: TLockManager
+        -FWFG: TWaitForGraph
+        -FTransactions: TObjectList
+        -FHIQueue: THistory
+        -FFinalHistory: THistory
+        +LoadHistory(HI)
+        +StepForward() Boolean
+        +RunToEnd()
+    }
+
+    TStrict2PLScheduler o-- TDatabase
+    TStrict2PLScheduler o-- TLockManager
+    TStrict2PLScheduler o-- TWaitForGraph
+    TStrict2PLScheduler o-- THistory
+    TStrict2PLScheduler o-- TTransaction
+    TLockManager *-- TResourceLock
+    THistory o-- TOperation
 ```
 
 ### 5.2. Banco de Dados em Memória e Undo Log (`uDatabase.pas`)
@@ -329,6 +427,20 @@ make run
 # Ou:
 ./bin/simulador
 ```
+
+### 7.5. Como Importar e Executar no Lazarus IDE
+O projeto inclui os arquivos oficiais do Lazarus (`escalonador.lpi` e `escalonador.lpr`), permitindo abertura direta:
+1. Abra o **Lazarus IDE** (`lazarus-ide`);
+2. No menu superior, clique em **Projeto** $\rightarrow$ **Abrir Projeto...** (*Project $\rightarrow$ Open Project...*);
+3. Navegue até a pasta do projeto e selecione o arquivo `escalonador.lpi`;
+4. O Lazarus carregará automaticamente todos os módulos da pasta `src/` (`uTypes.pas`, `uDatabase.pas`, `uLockManager.pas`, `uDeadlockDetector.pas`, `uParser.pas`, `uScheduler.pas`, `uUI.pas`);
+5. Pressione **F9** (ou clique em **Executar** $\rightarrow$ **Executar**) para compilar e iniciar o simulador.
+6. Também é possível compilar diretamente via terminal com o utilitário do Lazarus:
+   ```bash
+   make lazarus
+   # ou:
+   lazbuild escalonador.lpi
+   ```
 
 ---
 

@@ -1,18 +1,20 @@
 {=============================================================================
   Unidade: uTypes
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Definições de tipos, registros, enumerações e rotinas utilitárias
-             para operações, transações, locks, banco de dados e grafos.
+  Descrição: Modelagem Orientada a Objetos (OO) das entidades fundamentais:
+             Operações polimórficas (TOperation, TReadOperation, TWriteOperation,
+             TCommitOperation, TAbortOperation), Coleção de Histórias (THistory),
+             e Tipos/Enumerações de controle do escalonador.
+             Totalmente compatível com Lazarus IDE e Free Pascal Compiler.
 =============================================================================}
 unit uTypes;
 
 {$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
 
 interface
 
 uses
-  SysUtils, Classes;
+  SysUtils, Classes, Contnrs;
 
 type
   { Tipos de Operação em uma Transação }
@@ -24,7 +26,7 @@ type
   { Estados de uma Transação no Escalonador }
   TTransactionState = (
     tsNotStarted,   { Ainda não iniciou nenhuma operação }
-    tsActive,       { Em execução normal, possui ou aguarda operações }
+    tsActive,       { Em execução normal }
     tsDelayed,      { Bloqueada aguardando concessão de lock (em espera) }
     tsCommitted,    { Finalizada com sucesso (locks liberados) }
     tsAborted       { Abortada devido a deadlock (em processo de reinício) }
@@ -32,57 +34,121 @@ type
 
   { Critério para seleção da vítima em caso de Deadlock }
   TVictimCriterion = (
-    vcFewestOpsInHF,        { Vítima com menor número de operações já na HF (Menor trabalho perdido) }
+    vcFewestOpsInHF,        { Vítima com menor número de operações já na HF (Menor perda) }
     vcYoungestTx,           { Transação mais jovem (ID mais alto ou início mais tardio) }
     vcOldestTx,             { Transação mais antiga (ID mais baixo ou início mais cedo) }
-    vcMostRecentRequester,  { Transação que acabou de fazer a requisição que fechou o ciclo }
+    vcMostRecentRequester,  { Transação que fez a requisição que fechou o ciclo }
     vcFewestLocksHeld       { Transação com menor quantidade de locks detidos }
   );
 
-  { Tipos de Arrays Dinâmicos Comuns }
+  { Tipos de Arrays Dinâmicos Auxiliares }
   TIntegerDynArray = array of Integer;
   TStringDynArray = array of String;
 
-  { Representação de uma Operação individual (r, w, c, a) }
-  TOperation = record
-    OpType: TOpType;          { Tipo: Leitura, Escrita, Commit, Abort }
-    TxId: Integer;            { Identificador numérico da transação (ex: 1 para T1) }
-    Item: String;             { Item de dado / variável (ex: 'x', 'y') - vazio se Commit/Abort }
-    Value: Integer;           { Valor a ser escrito (no caso de w) }
-    HasExplicitValue: Boolean;{ Indica se o valor foi informado explicitamente }
-    OriginalIndex: Integer;   { Posição ordinal original na História Inicial (HI) }
-    ExecutionIndex: Integer;  { Ordem em que foi efetivamente executada e posta na HF }
-    function ToString(IncludeValue: Boolean = False): String;
-    function ToDetailedString: String;
+  { ========================================================================= }
+  { HIERARQUIA ORIENTADA A OBJETOS: OPERAÇÕES (Polimorfismo e Herança)        }
+  { ========================================================================= }
+
+  { Classe Base Abstrata para Operações Transacionais }
+  TOperation = class
+  protected
+    FTxId: Integer;
+    FItem: String;
+    FOriginalIndex: Integer;
+    FExecutionIndex: Integer;
+  public
+    constructor Create(ATxId: Integer; const AItem: String = ''); virtual;
+
+    { Métodos Virtuais Polimórficos }
+    function GetOpType: TOpType; virtual; abstract;
+    function ToString(IncludeValue: Boolean = False): String; reintroduce; overload; virtual; abstract;
+    function ToDetailedString: String; virtual; abstract;
+    function RequiredLockMode: TLockMode; virtual; abstract;
+    function Clone: TOperation; virtual; abstract;
+
+    { Propriedades }
+    property TxId: Integer read FTxId write FTxId;
+    property Item: String read FItem write FItem;
+    property OriginalIndex: Integer read FOriginalIndex write FOriginalIndex;
+    property ExecutionIndex: Integer read FExecutionIndex write FExecutionIndex;
   end;
 
-  { Array dinâmico de Operações que compõe uma História (HI ou HF) }
-  THistory = array of TOperation;
-
-  { Detentor de um Lock na Tabela de Locks }
-  TLockHolder = record
-    TxId: Integer;
-    Mode: TLockMode;
+  { Operação de Leitura: r_i(x) }
+  TReadOperation = class(TOperation)
+  public
+    function GetOpType: TOpType; override;
+    function ToString(IncludeValue: Boolean = False): String; override;
+    function ToDetailedString: String; override;
+    function RequiredLockMode: TLockMode; override;
+    function Clone: TOperation; override;
   end;
-  TLockHolderArray = array of TLockHolder;
 
-  { Requisição em espera na fila de um item de dado }
-  TLockWaitRequest = record
-    TxId: Integer;
-    RequestedMode: TLockMode;
-    Op: TOperation;
-    Timestamp: Int64;
-  end;
-  TLockWaitRequestArray = array of TLockWaitRequest;
+  { Operação de Escrita: w_i(x) ou w_i(x, valor) }
+  TWriteOperation = class(TOperation)
+  private
+    FValue: Integer;
+    FHasExplicitValue: Boolean;
+  public
+    constructor Create(ATxId: Integer; const AItem: String; AValue: Integer; AHasExplicit: Boolean); reintroduce; overload;
+    constructor Create(ATxId: Integer; const AItem: String); reintroduce; overload;
 
-  { Registro de alteração de dado para Rollback (Undo Log) }
-  TUndoRecord = record
-    TxId: Integer;
-    Item: String;
-    OldValue: Integer;
-    NewValue: Integer;
+    function GetOpType: TOpType; override;
+    function ToString(IncludeValue: Boolean = False): String; override;
+    function ToDetailedString: String; override;
+    function RequiredLockMode: TLockMode; override;
+    function Clone: TOperation; override;
+
+    property Value: Integer read FValue write FValue;
+    property HasExplicitValue: Boolean read FHasExplicitValue write FHasExplicitValue;
   end;
-  TUndoRecordArray = array of TUndoRecord;
+
+  { Operação de Commit: c_i }
+  TCommitOperation = class(TOperation)
+  public
+    constructor Create(ATxId: Integer); reintroduce;
+    function GetOpType: TOpType; override;
+    function ToString(IncludeValue: Boolean = False): String; override;
+    function ToDetailedString: String; override;
+    function RequiredLockMode: TLockMode; override;
+    function Clone: TOperation; override;
+  end;
+
+  { Operação de Abort: a_i }
+  TAbortOperation = class(TOperation)
+  public
+    constructor Create(ATxId: Integer); reintroduce;
+    function GetOpType: TOpType; override;
+    function ToString(IncludeValue: Boolean = False): String; override;
+    function ToDetailedString: String; override;
+    function RequiredLockMode: TLockMode; override;
+    function Clone: TOperation; override;
+  end;
+
+  { ========================================================================= }
+  { CLASSE ORIENTADA A OBJETOS: COLEÇÃO HISTÓRIA (THistory)                    }
+  { ========================================================================= }
+  THistory = class
+  private
+    FList: TObjectList;
+    function GetOperation(Index: Integer): TOperation;
+    function GetCount: Integer;
+  public
+    constructor Create(AOwnsObjects: Boolean = True);
+    destructor Destroy; override;
+
+    procedure Add(AOp: TOperation);
+    procedure Insert(Index: Integer; AOp: TOperation);
+    function PopFront: TOperation;
+    function ExtractAt(Index: Integer): TOperation;
+    procedure RemoveByTxId(ATxId: Integer);
+    procedure Clear;
+    function Clone: THistory;
+    function ToString(IncludeValues: Boolean = False): String; reintroduce;
+
+    property Count: Integer read GetCount;
+    property Operations[Index: Integer]: TOperation read GetOperation; default;
+    property List: TObjectList read FList;
+  end;
 
   { Informações de diagnóstico sobre um passo do escalonador }
   TStepActionKind = (
@@ -102,22 +168,275 @@ type
     StepNumber: Integer;
     Kind: TStepActionKind;
     PrimaryTxId: Integer;
-    Op: TOperation;
+    OpString: String;
     Message: String;
     Details: String;
   end;
   TStepLogArray = array of TStepLogEntry;
 
-{ Funções auxiliares de conversão para String }
+{ Funções auxiliares de formatação }
 function OpTypeToStr(Op: TOpType): String;
-function StrToOpType(const S: String): TOpType;
 function LockModeToStr(Mode: TLockMode): String;
 function TxStateToStr(State: TTransactionState): String;
+function StepActionKindToStr(Kind: TStepActionKind): String;
 function VictimCriterionToStr(Crit: TVictimCriterion): String;
 function VictimCriterionDescription(Crit: TVictimCriterion): String;
-function HistoryToString(const H: THistory; IncludeValues: Boolean = False): String;
 
 implementation
+
+{ TOperation }
+
+constructor TOperation.Create(ATxId: Integer; const AItem: String);
+begin
+  inherited Create;
+  FTxId := ATxId;
+  FItem := AItem;
+  FOriginalIndex := -1;
+  FExecutionIndex := -1;
+end;
+
+{ TReadOperation }
+
+function TReadOperation.GetOpType: TOpType;
+begin
+  Result := otRead;
+end;
+
+function TReadOperation.ToString(IncludeValue: Boolean): String;
+begin
+  Result := Format('r%d(%s)', [FTxId, FItem]);
+end;
+
+function TReadOperation.ToDetailedString: String;
+begin
+  Result := Format('T%d: Leitura em "%s"', [FTxId, FItem]);
+end;
+
+function TReadOperation.RequiredLockMode: TLockMode;
+begin
+  Result := lmShared;
+end;
+
+function TReadOperation.Clone: TOperation;
+var
+  c: TReadOperation;
+begin
+  c := TReadOperation.Create(FTxId, FItem);
+  c.OriginalIndex := FOriginalIndex;
+  c.ExecutionIndex := FExecutionIndex;
+  Result := c;
+end;
+
+{ TWriteOperation }
+
+constructor TWriteOperation.Create(ATxId: Integer; const AItem: String; AValue: Integer; AHasExplicit: Boolean);
+begin
+  inherited Create(ATxId, AItem);
+  FValue := AValue;
+  FHasExplicitValue := AHasExplicit;
+end;
+
+constructor TWriteOperation.Create(ATxId: Integer; const AItem: String);
+begin
+  inherited Create(ATxId, AItem);
+  FValue := 0;
+  FHasExplicitValue := False;
+end;
+
+function TWriteOperation.GetOpType: TOpType;
+begin
+  Result := otWrite;
+end;
+
+function TWriteOperation.ToString(IncludeValue: Boolean): String;
+begin
+  if IncludeValue and FHasExplicitValue then
+    Result := Format('w%d(%s,%d)', [FTxId, FItem, FValue])
+  else
+    Result := Format('w%d(%s)', [FTxId, FItem]);
+end;
+
+function TWriteOperation.ToDetailedString: String;
+begin
+  if FHasExplicitValue then
+    Result := Format('T%d: Escrita em "%s" (novo valor = %d)', [FTxId, FItem, FValue])
+  else
+    Result := Format('T%d: Escrita em "%s"', [FTxId, FItem]);
+end;
+
+function TWriteOperation.RequiredLockMode: TLockMode;
+begin
+  Result := lmExclusive;
+end;
+
+function TWriteOperation.Clone: TOperation;
+var
+  c: TWriteOperation;
+begin
+  c := TWriteOperation.Create(FTxId, FItem, FValue, FHasExplicitValue);
+  c.OriginalIndex := FOriginalIndex;
+  c.ExecutionIndex := FExecutionIndex;
+  Result := c;
+end;
+
+{ TCommitOperation }
+
+constructor TCommitOperation.Create(ATxId: Integer);
+begin
+  inherited Create(ATxId, '');
+end;
+
+function TCommitOperation.GetOpType: TOpType;
+begin
+  Result := otCommit;
+end;
+
+function TCommitOperation.ToString(IncludeValue: Boolean): String;
+begin
+  Result := Format('c%d', [FTxId]);
+end;
+
+function TCommitOperation.ToDetailedString: String;
+begin
+  Result := Format('T%d: Commit', [FTxId]);
+end;
+
+function TCommitOperation.RequiredLockMode: TLockMode;
+begin
+  Result := lmNone;
+end;
+
+function TCommitOperation.Clone: TOperation;
+var
+  c: TCommitOperation;
+begin
+  c := TCommitOperation.Create(FTxId);
+  c.OriginalIndex := FOriginalIndex;
+  c.ExecutionIndex := FExecutionIndex;
+  Result := c;
+end;
+
+{ TAbortOperation }
+
+constructor TAbortOperation.Create(ATxId: Integer);
+begin
+  inherited Create(ATxId, '');
+end;
+
+function TAbortOperation.GetOpType: TOpType;
+begin
+  Result := otAbort;
+end;
+
+function TAbortOperation.ToString(IncludeValue: Boolean): String;
+begin
+  Result := Format('a%d', [FTxId]);
+end;
+
+function TAbortOperation.ToDetailedString: String;
+begin
+  Result := Format('T%d: Abort (Rollback)', [FTxId]);
+end;
+
+function TAbortOperation.RequiredLockMode: TLockMode;
+begin
+  Result := lmNone;
+end;
+
+function TAbortOperation.Clone: TOperation;
+var
+  c: TAbortOperation;
+begin
+  c := TAbortOperation.Create(FTxId);
+  c.OriginalIndex := FOriginalIndex;
+  c.ExecutionIndex := FExecutionIndex;
+  Result := c;
+end;
+
+{ THistory }
+
+constructor THistory.Create(AOwnsObjects: Boolean);
+begin
+  inherited Create;
+  FList := TObjectList.Create(AOwnsObjects);
+end;
+
+destructor THistory.Destroy;
+begin
+  FList.Free;
+  inherited Destroy;
+end;
+
+function THistory.GetOperation(Index: Integer): TOperation;
+begin
+  Result := TOperation(FList[Index]);
+end;
+
+function THistory.GetCount: Integer;
+begin
+  Result := FList.Count;
+end;
+
+procedure THistory.Add(AOp: TOperation);
+begin
+  FList.Add(AOp);
+end;
+
+procedure THistory.Insert(Index: Integer; AOp: TOperation);
+begin
+  FList.Insert(Index, AOp);
+end;
+
+function THistory.PopFront: TOperation;
+begin
+  if FList.Count = 0 then Exit(nil);
+  Result := TOperation(FList.Extract(FList[0]));
+end;
+
+function THistory.ExtractAt(Index: Integer): TOperation;
+begin
+  if (Index < 0) or (Index >= FList.Count) then Exit(nil);
+  Result := TOperation(FList.Extract(FList[Index]));
+end;
+
+procedure THistory.RemoveByTxId(ATxId: Integer);
+var
+  i: Integer;
+begin
+  for i := FList.Count - 1 downto 0 do
+  begin
+    if TOperation(FList[i]).TxId = ATxId then
+      FList.Delete(i);
+  end;
+end;
+
+procedure THistory.Clear;
+begin
+  FList.Clear;
+end;
+
+function THistory.Clone: THistory;
+var
+  i: Integer;
+begin
+  Result := THistory.Create(True);
+  for i := 0 to FList.Count - 1 do
+    Result.Add(TOperation(FList[i]).Clone);
+end;
+
+function THistory.ToString(IncludeValues: Boolean): String;
+var
+  i: Integer;
+begin
+  Result := '';
+  for i := 0 to FList.Count - 1 do
+  begin
+    if Result <> '' then Result := Result + ' ';
+    Result := Result + TOperation(FList[i]).ToString(IncludeValues);
+  end;
+end;
+
+{ Funções de Conversão Globais }
 
 function OpTypeToStr(Op: TOpType): String;
 begin
@@ -127,19 +446,6 @@ begin
     otCommit: Result := 'c';
     otAbort:  Result := 'a';
   end;
-end;
-
-function StrToOpType(const S: String): TOpType;
-var
-  Low: String;
-begin
-  Low := LowerCase(Trim(S));
-  if (Low = 'r') or (Low = 'read') then Result := otRead
-  else if (Low = 'w') or (Low = 'write') then Result := otWrite
-  else if (Low = 'c') or (Low = 'commit') then Result := otCommit
-  else if (Low = 'a') or (Low = 'abort') then Result := otAbort
-  else
-    raise Exception.CreateFmt('Tipo de operação desconhecido: "%s"', [S]);
 end;
 
 function LockModeToStr(Mode: TLockMode): String;
@@ -162,6 +468,22 @@ begin
   end;
 end;
 
+function StepActionKindToStr(Kind: TStepActionKind): String;
+begin
+  case Kind of
+    sakLockGrantedAndExecuted: Result := 'LOCK_CONCEDIDO_EXECUTADO';
+    sakLockAlreadyHeld:        Result := 'LOCK_JA_DETIDO';
+    sakLockUpgradeGranted:     Result := 'UPGRADE_LOCK_CONCEDIDO';
+    sakDelayConflict:          Result := 'CONFLITO_ENTRADA_DELAY';
+    sakDelayQueueSubsequent:   Result := 'FILA_DELAY_SUBSEQUENTE';
+    sakCommitAndRelease:       Result := 'COMMIT_E_LIBERACAO_LOCKS';
+    sakWakeUpAndExecute:       Result := 'ACORDADO_DELAY_EXECUTADO';
+    sakDeadlockDetected:       Result := 'DEADLOCK_DETECTADO';
+    sakVictimAbortedAndRolled: Result := 'VITIMA_ABORTADA_ROLLBACK';
+    sakSimulationFinished:     Result := 'SIMULACAO_CONCLUIDA';
+  end;
+end;
+
 function VictimCriterionToStr(Crit: TVictimCriterion): String;
 begin
   case Crit of
@@ -177,64 +499,17 @@ function VictimCriterionDescription(Crit: TVictimCriterion): String;
 begin
   case Crit of
     vcFewestOpsInHF:
-      Result := 'Escolhe a transação do ciclo com menos operações já gravadas na HF, ' +
+      Result := 'Escolhe a transação do ciclo com menos operações gravadas na HF, ' +
                 'minimizando o trabalho computacional perdido e o custo de rollback.';
     vcYoungestTx:
       Result := 'Escolhe a transação que iniciou mais recentemente (ou maior TxId), ' +
-                'seguindo o princípio de priorizar transações mais antigas (Wait-Die / Wound-Wait).';
+                'priorizando transações mais antigas (Wait-Die).';
     vcOldestTx:
       Result := 'Escolhe a transação mais antiga do ciclo para ser abortada.';
     vcMostRecentRequester:
-      Result := 'Escolhe a transação cuja requisição de lock provocou o fechamento do ciclo de espera.';
+      Result := 'Escolhe a transação cuja requisição de lock fechou o ciclo de espera.';
     vcFewestLocksHeld:
-      Result := 'Escolhe a transação que possui a menor quantidade de bloqueios retidos na tabela de locks.';
-  end;
-end;
-
-function TOperation.ToString(IncludeValue: Boolean): String;
-begin
-  case OpType of
-    otRead:
-      Result := Format('r%d(%s)', [TxId, Item]);
-    otWrite:
-      if IncludeValue and HasExplicitValue then
-        Result := Format('w%d(%s,%d)', [TxId, Item, Value])
-      else
-        Result := Format('w%d(%s)', [TxId, Item]);
-    otCommit:
-      Result := Format('c%d', [TxId]);
-    otAbort:
-      Result := Format('a%d', [TxId]);
-  end;
-end;
-
-function TOperation.ToDetailedString: String;
-begin
-  case OpType of
-    otRead:
-      Result := Format('T%d: Leitura em "%s"', [TxId, Item]);
-    otWrite:
-      if HasExplicitValue then
-        Result := Format('T%d: Escrita em "%s" (novo valor = %d)', [TxId, Item, Value])
-      else
-        Result := Format('T%d: Escrita em "%s"', [TxId, Item]);
-    otCommit:
-      Result := Format('T%d: Commit', [TxId]);
-    otAbort:
-      Result := Format('T%d: Abort (Rollback)', [TxId]);
-  end;
-end;
-
-function HistoryToString(const H: THistory; IncludeValues: Boolean): String;
-var
-  i: Integer;
-begin
-  Result := '';
-  for i := 0 to High(H) do
-  begin
-    if Result <> '' then
-      Result := Result + ' ';
-    Result := Result + H[i].ToString(IncludeValues);
+      Result := 'Escolhe a transação com a menor quantidade de bloqueios na tabela de locks.';
   end;
 end;
 

@@ -8,7 +8,6 @@
 unit uUI;
 
 {$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
 
 interface
 
@@ -32,9 +31,7 @@ type
     acBrightGreen,
     acBrightYellow,
     acBrightCyan,
-    acBrightWhite,
-    acBgBlue,
-    acBgDarkGray
+    acBrightWhite
   );
 
   { Classe de Interface com o Usuário }
@@ -95,8 +92,6 @@ begin
     acBrightYellow: Result := #27'[93m';
     acBrightCyan:   Result := #27'[96m';
     acBrightWhite:  Result := #27'[97m';
-    acBgBlue:       Result := #27'[44m';
-    acBgDarkGray:   Result := #27'[100m';
   end;
 end;
 
@@ -131,7 +126,7 @@ class procedure TConsoleUI.PrintBanner;
 begin
   WriteLn(Colorize('╔════════════════════════════════════════════════════════════════════════════╗', acBrightCyan));
   WriteLn(Colorize('║         SIMULADOR DE ESCALONADOR DE TRANSAÇÕES - 2PL STRICT (SGBD)         ║', acBrightWhite));
-  WriteLn(Colorize('║               Controle de Concorrência e Tratamento de Deadlocks           ║', acCyan));
+  WriteLn(Colorize('║         Arquitetura Orientada a Objetos (OO) compatível com Lazarus         ║', acCyan));
   WriteLn(Colorize('╚════════════════════════════════════════════════════════════════════════════╝', acBrightCyan));
 end;
 
@@ -223,15 +218,11 @@ end;
 
 class procedure TConsoleUI.RenderStep(const StepLog: TStepLogEntry; const Snap: TSchedulerSnapshot);
 var
-  i: Integer;
   tagColor: TANSIColor;
   tagText: String;
-  stateColor: TANSIColor;
-  txStateStr: String;
 begin
   PrintLine(78, '=');
 
-  // Identificação do tipo de evento por cores vibrantes
   case StepLog.Kind of
     sakLockGrantedAndExecuted:
     begin
@@ -295,8 +286,8 @@ begin
 
   // História Inicial Restante
   WriteLn(Bold(' 📥 HISTÓRIA INICIAL RESTANTE (HI):'));
-  if Length(Snap.InitialHistoryRemaining) > 0 then
-    WriteLn('   ', Colorize(HistoryToString(Snap.InitialHistoryRemaining), acBrightYellow))
+  if Trim(Snap.InitialHistoryRemaining) <> '' then
+    WriteLn('   ', Colorize(Snap.InitialHistoryRemaining, acBrightYellow))
   else
     WriteLn('   ', Colorize('(Fila HI vazia - todas as operações foram retiradas)', acDim));
 
@@ -304,8 +295,8 @@ begin
 
   // História Final Construída até agora
   WriteLn(Bold(' 📤 HISTÓRIA FINAL DA EXECUÇÃO (HF construída até o momento):'));
-  if Length(Snap.FinalHistory) > 0 then
-    WriteLn('   ', Colorize(HistoryToString(Snap.FinalHistory, True), acBrightCyan))
+  if Trim(Snap.FinalHistory) <> '' then
+    WriteLn('   ', Colorize(Snap.FinalHistory, acBrightCyan))
   else
     WriteLn('   ', Colorize('(HF vazia - nenhuma operação concluída ainda)', acDim));
 
@@ -319,44 +310,7 @@ begin
 
   // Estado das Transações
   WriteLn(Bold(' 👥 ESTADO DAS TRANSAÇÕES:'));
-  for i := 0 to High(Snap.Transactions) do
-  begin
-    case Snap.Transactions[i].State of
-      tsActive:
-      begin
-        stateColor := acBrightGreen;
-        txStateStr := 'ATIVA';
-      end;
-      tsDelayed:
-      begin
-        stateColor := acBrightYellow;
-        txStateStr := Format('DELAY (Aguardando %s em "%s")',
-          [LockModeToStr(Snap.Transactions[i].WaitingForMode),
-           Snap.Transactions[i].WaitingForItem]);
-      end;
-      tsCommitted:
-      begin
-        stateColor := acGreen;
-        txStateStr := 'COMMITTED (Finalizada)';
-      end;
-      tsAborted:
-      begin
-        stateColor := acMagenta;
-        txStateStr := 'ABORTADA (Reiniciando)';
-      end;
-      tsNotStarted:
-      begin
-        stateColor := acDim;
-        txStateStr := 'NÃO INICIADA';
-      end;
-    end;
-
-    WriteLn(Format('   • T%-2d : %s | Ops na HF: %d | Reinícios: %d',
-      [Snap.Transactions[i].TxId,
-       Colorize(txStateStr, stateColor),
-       Length(Snap.Transactions[i].ExecutedOps),
-       Snap.Transactions[i].RestartCount]));
-  end;
+  WriteLn(Snap.TransactionsSummary);
 
   WriteLn;
 
@@ -388,7 +342,6 @@ end;
 class procedure TConsoleUI.RenderFinalSummary(Scheduler: TStrict2PLScheduler);
 var
   snap: TSchedulerSnapshot;
-  i: Integer;
 begin
   snap := Scheduler.GetSnapshot;
 
@@ -405,7 +358,7 @@ begin
   WriteLn;
   WriteLn(Bold('  • Estatísticas da Simulação:'));
   WriteLn(Format('    - Total de Passos Executados:  %d', [snap.StepCount]));
-  WriteLn(Format('    - Operações Concluídas na HF:  %d', [Length(snap.FinalHistory)]));
+  WriteLn(Format('    - Operações Concluídas na HF:  %d', [Scheduler.FinalHistory.Count]));
   WriteLn(Format('    - Deadlocks Detectados:        %d', [snap.DeadlocksResolved]));
   WriteLn(Format('    - Rollbacks de Vítimas:        %d', [snap.TotalRollbacks]));
   WriteLn(Format('    - Critério de Vítima Utilizado:%s', [VictimCriterionToStr(Scheduler.VictimCriterion)]));
@@ -414,14 +367,7 @@ begin
   WriteLn('    ', Colorize(snap.FormattedDatabase, acBrightWhite));
   WriteLn;
   WriteLn(Bold('  • Transações Participantes:'));
-  for i := 0 to High(snap.Transactions) do
-  begin
-    WriteLn(Format('    - T%d: %s | Operações executadas: %d | Vezes reiniciada: %d',
-      [snap.Transactions[i].TxId,
-       Colorize(TxStateToStr(snap.Transactions[i].State), acBrightGreen),
-       Length(snap.Transactions[i].ExecutedOps),
-       snap.Transactions[i].RestartCount]));
-  end;
+  WriteLn(snap.TransactionsSummary);
   WriteLn;
   PrintLine(78, '=');
 end;
@@ -450,12 +396,15 @@ begin
     WriteLn(f);
     WriteLn(f, 'ESTATÍSTICAS:');
     WriteLn(f, Format('  Total de Passos:        %d', [snap.StepCount]));
-    WriteLn(f, Format('  Operações na HF:        %d', [Length(snap.FinalHistory)]));
+    WriteLn(f, Format('  Operações na HF:        %d', [Scheduler.FinalHistory.Count]));
     WriteLn(f, Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
     WriteLn(f, Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
     WriteLn(f);
     WriteLn(f, 'ESTADO FINAL DO BANCO DE DADOS:');
     WriteLn(f, '  ', snap.FormattedDatabase);
+    WriteLn(f);
+    WriteLn(f, 'TRANSAÇÕES:');
+    WriteLn(f, snap.TransactionsSummary);
     WriteLn(f);
     WriteLn(f, 'LOG DE PASSOS DETALHADOS:');
     for i := 0 to High(Scheduler.LogEntries) do

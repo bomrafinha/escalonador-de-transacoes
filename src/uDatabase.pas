@@ -1,9 +1,9 @@
 {=============================================================================
   Unidade: uDatabase
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Simulação do banco de dados em memória. Mantém variáveis,
-             suporta operações de Leitura e Escrita, e implementa Undo Log
-             para rollback fiel em caso de abort por deadlock.
+  Descrição: Modelagem Orientada a Objetos (OO) do Banco de Dados em Memória:
+             TDatabaseVariable (classe para variáveis), TUndoEntry (classe para
+             entradas de Undo Log de Rollback) e TDatabase (gerenciador OO do BD).
 =============================================================================}
 unit uDatabase;
 
@@ -12,93 +12,163 @@ unit uDatabase;
 interface
 
 uses
-  SysUtils, Classes, uTypes;
+  SysUtils, Classes, Contnrs, uTypes;
 
 type
-  { Representação de uma variável / item de dado no banco de dados }
-  TDatabaseVariable = record
-    Name: String;             { Identificador da variável (ex: 'x', 'y') }
-    CurrentValue: Integer;    { Valor atual em memória }
-    InitialValue: Integer;    { Valor original inicial }
-    LastModifiedByTx: Integer;{ ID da última transação que escreveu (-1 se nenhuma) }
-  end;
-  TDatabaseVariableArray = array of TDatabaseVariable;
+  { Objeto que representa uma Variável/Item de Dado no Banco de Dados }
+  TDatabaseVariable = class
+  private
+    FName: String;
+    FCurrentValue: Integer;
+    FInitialValue: Integer;
+    FLastModifiedByTx: Integer;
+  public
+    constructor Create(const AName: String; AInitialValue: Integer = 0);
 
-  { Classe que gerencia o Banco de Dados em Memória }
+    procedure Reset;
+    function Read(TxId: Integer): Integer;
+    procedure Write(TxId: Integer; ANewValue: Integer);
+
+    property Name: String read FName;
+    property CurrentValue: Integer read FCurrentValue write FCurrentValue;
+    property InitialValue: Integer read FInitialValue write FInitialValue;
+    property LastModifiedByTx: Integer read FLastModifiedByTx write FLastModifiedByTx;
+  end;
+
+  { Objeto que representa um Registro de Undo para Rollback }
+  TUndoEntry = class
+  private
+    FTxId: Integer;
+    FItemName: String;
+    FOldValue: Integer;
+    FNewValue: Integer;
+  public
+    constructor Create(ATxId: Integer; const AItem: String; AOldVal, ANewVal: Integer);
+
+    property TxId: Integer read FTxId;
+    property ItemName: String read FItemName;
+    property OldValue: Integer read FOldValue;
+    property NewValue: Integer read FNewValue;
+  end;
+
+  { Gerenciador Orientado a Objetos do Banco de Dados em Memória }
   TDatabase = class
   private
-    FVars: TDatabaseVariableArray;
-    FUndoLog: TUndoRecordArray;
-    function FindVarIndex(const AName: String): Integer;
+    FVars: TObjectList;      { Lista de TDatabaseVariable }
+    FUndoLog: TObjectList;   { Lista de TUndoEntry }
+
+    function FindVariable(const AName: String): TDatabaseVariable;
   public
     constructor Create;
     destructor Destroy; override;
 
-    { Inicialização e configuração de variáveis }
-    procedure EnsureVariable(const AName: String; AInitialValue: Integer = 0);
-    procedure ResetToInitial;
-    procedure Clear;
+    { Gestão de Variáveis }
+    function EnsureVariable(const AName: String; AInitialValue: Integer = 0): TDatabaseVariable; virtual;
+    procedure ResetToInitial; virtual;
+    procedure Clear; virtual;
 
-    { Operações transacionais }
-    function Read(TxId: Integer; const AName: String): Integer;
-    function Write(TxId: Integer; const AName: String; ANewValue: Integer): Integer;
-    function WriteAuto(TxId: Integer; const AName: String): Integer;
+    { Operações Transacionais }
+    function Read(TxId: Integer; const AName: String): Integer; virtual;
+    function Write(TxId: Integer; const AName: String; ANewValue: Integer): Integer; virtual;
+    function WriteAuto(TxId: Integer; const AName: String): Integer; virtual;
 
-    { Conclusão e Rollback }
-    procedure Commit(TxId: Integer);
-    procedure Rollback(TxId: Integer; out RolledBackVars: TStringDynArray);
+    { Controle Transacional (Commit e Rollback) }
+    procedure Commit(TxId: Integer); virtual;
+    procedure Rollback(TxId: Integer; out RolledBackVars: TStringDynArray); virtual;
 
-    { Consultas e formatação }
-    function GetValue(const AName: String): Integer;
-    function HasVariable(const AName: String): Boolean;
-    function GetAllVariables: TDatabaseVariableArray;
-    function GetVariablesFormatted: String;
-    function GetUndoLogCountForTx(TxId: Integer): Integer;
+    { Consultas e Formatação }
+    function GetValue(const AName: String): Integer; virtual;
+    function HasVariable(const AName: String): Boolean; virtual;
+    function GetVariablesFormatted: String; virtual;
+    function GetUndoLogCountForTx(TxId: Integer): Integer; virtual;
+
+    { Auditoria de Passos (Sobrescrito por bancos persistentes como PostgreSQL) }
+    procedure LogExecutionStep(StepNum: Integer; const KindStr: String; TxId: Integer;
+      const OpStr, Msg, Details: String); virtual;
+
+    property Variables: TObjectList read FVars;
   end;
 
 implementation
 
+{ TDatabaseVariable }
+
+constructor TDatabaseVariable.Create(const AName: String; AInitialValue: Integer);
+begin
+  inherited Create;
+  FName := Trim(AName);
+  FCurrentValue := AInitialValue;
+  FInitialValue := AInitialValue;
+  FLastModifiedByTx := -1;
+end;
+
+procedure TDatabaseVariable.Reset;
+begin
+  FCurrentValue := FInitialValue;
+  FLastModifiedByTx := -1;
+end;
+
+function TDatabaseVariable.Read(TxId: Integer): Integer;
+begin
+  Result := FCurrentValue;
+end;
+
+procedure TDatabaseVariable.Write(TxId: Integer; ANewValue: Integer);
+begin
+  FCurrentValue := ANewValue;
+  FLastModifiedByTx := TxId;
+end;
+
+{ TUndoEntry }
+
+constructor TUndoEntry.Create(ATxId: Integer; const AItem: String; AOldVal, ANewVal: Integer);
+begin
+  inherited Create;
+  FTxId := ATxId;
+  FItemName := Trim(AItem);
+  FOldValue := AOldVal;
+  FNewValue := ANewVal;
+end;
+
+{ TDatabase }
+
 constructor TDatabase.Create;
 begin
   inherited Create;
-  SetLength(FVars, 0);
-  SetLength(FUndoLog, 0);
+  FVars := TObjectList.Create(True);     // OwnsObjects = True
+  FUndoLog := TObjectList.Create(True);  // OwnsObjects = True
 end;
 
 destructor TDatabase.Destroy;
 begin
-  SetLength(FVars, 0);
-  SetLength(FUndoLog, 0);
+  FUndoLog.Free;
+  FVars.Free;
   inherited Destroy;
 end;
 
-function TDatabase.FindVarIndex(const AName: String): Integer;
+function TDatabase.FindVariable(const AName: String): TDatabaseVariable;
 var
   i: Integer;
-  Target: String;
+  target: String;
+  v: TDatabaseVariable;
 begin
-  Target := LowerCase(Trim(AName));
-  for i := 0 to High(FVars) do
+  target := LowerCase(Trim(AName));
+  for i := 0 to FVars.Count - 1 do
   begin
-    if LowerCase(FVars[i].Name) = Target then
-      Exit(i);
+    v := TDatabaseVariable(FVars[i]);
+    if LowerCase(v.Name) = target then
+      Exit(v);
   end;
-  Result := -1;
+  Result := nil;
 end;
 
-procedure TDatabase.EnsureVariable(const AName: String; AInitialValue: Integer);
-var
-  idx: Integer;
+function TDatabase.EnsureVariable(const AName: String; AInitialValue: Integer): TDatabaseVariable;
 begin
-  idx := FindVarIndex(AName);
-  if idx < 0 then
+  Result := FindVariable(AName);
+  if Result = nil then
   begin
-    idx := Length(FVars);
-    SetLength(FVars, idx + 1);
-    FVars[idx].Name := Trim(AName);
-    FVars[idx].CurrentValue := AInitialValue;
-    FVars[idx].InitialValue := AInitialValue;
-    FVars[idx].LastModifiedByTx := -1;
+    Result := TDatabaseVariable.Create(AName, AInitialValue);
+    FVars.Add(Result);
   end;
 end;
 
@@ -106,173 +176,121 @@ procedure TDatabase.ResetToInitial;
 var
   i: Integer;
 begin
-  for i := 0 to High(FVars) do
-  begin
-    FVars[i].CurrentValue := FVars[i].InitialValue;
-    FVars[i].LastModifiedByTx := -1;
-  end;
-  SetLength(FUndoLog, 0);
+  for i := 0 to FVars.Count - 1 do
+    TDatabaseVariable(FVars[i]).Reset;
+  FUndoLog.Clear;
 end;
 
 procedure TDatabase.Clear;
 begin
-  SetLength(FVars, 0);
-  SetLength(FUndoLog, 0);
+  FUndoLog.Clear;
+  FVars.Clear;
 end;
 
 function TDatabase.Read(TxId: Integer; const AName: String): Integer;
 var
-  idx: Integer;
+  v: TDatabaseVariable;
 begin
-  idx := FindVarIndex(AName);
-  if idx < 0 then
-  begin
-    EnsureVariable(AName, 0);
-    idx := FindVarIndex(AName);
-  end;
-  Result := FVars[idx].CurrentValue;
+  v := EnsureVariable(AName, 0);
+  Result := v.Read(TxId);
 end;
 
 function TDatabase.Write(TxId: Integer; const AName: String; ANewValue: Integer): Integer;
 var
-  idx, undoIdx: Integer;
+  v: TDatabaseVariable;
   oldVal: Integer;
 begin
-  idx := FindVarIndex(AName);
-  if idx < 0 then
-  begin
-    EnsureVariable(AName, 0);
-    idx := FindVarIndex(AName);
-  end;
+  v := EnsureVariable(AName, 0);
+  oldVal := v.CurrentValue;
 
-  oldVal := FVars[idx].CurrentValue;
+  // Registra no Undo Log orientado a objetos
+  FUndoLog.Add(TUndoEntry.Create(TxId, v.Name, oldVal, ANewValue));
 
-  { Registra no Undo Log }
-  undoIdx := Length(FUndoLog);
-  SetLength(FUndoLog, undoIdx + 1);
-  FUndoLog[undoIdx].TxId := TxId;
-  FUndoLog[undoIdx].Item := FVars[idx].Name;
-  FUndoLog[undoIdx].OldValue := oldVal;
-  FUndoLog[undoIdx].NewValue := ANewValue;
-
-  { Atualiza o valor atual }
-  FVars[idx].CurrentValue := ANewValue;
-  FVars[idx].LastModifiedByTx := TxId;
-
+  // Aplica a alteração
+  v.Write(TxId, ANewValue);
   Result := ANewValue;
 end;
 
 function TDatabase.WriteAuto(TxId: Integer; const AName: String): Integer;
 var
-  idx, curVal, newVal: Integer;
+  v: TDatabaseVariable;
+  newVal: Integer;
 begin
-  idx := FindVarIndex(AName);
-  if idx < 0 then
-  begin
-    EnsureVariable(AName, 0);
-    idx := FindVarIndex(AName);
-  end;
-
-  curVal := FVars[idx].CurrentValue;
-  { Gera um valor previsível e visível: soma 10 ou utiliza baseada na transação }
-  newVal := curVal + (TxId * 10);
+  v := EnsureVariable(AName, 0);
+  newVal := v.CurrentValue + (TxId * 10);
   Result := Write(TxId, AName, newVal);
 end;
 
 procedure TDatabase.Commit(TxId: Integer);
 var
-  i, count: Integer;
-  NewLog: TUndoRecordArray;
+  i: Integer;
+  entry: TUndoEntry;
 begin
-  { Remove os registros de undo da transação que comitou, pois as escritas tornam-se permanentes }
-  SetLength(NewLog, 0);
-  count := 0;
-  for i := 0 to High(FUndoLog) do
+  // Ao comitar, as alterações são consolidadas e o Undo Log de TxId é descartado
+  for i := FUndoLog.Count - 1 downto 0 do
   begin
-    if FUndoLog[i].TxId <> TxId then
-    begin
-      SetLength(NewLog, count + 1);
-      NewLog[count] := FUndoLog[i];
-      Inc(count);
-    end;
+    entry := TUndoEntry(FUndoLog[i]);
+    if entry.TxId = TxId then
+      FUndoLog.Delete(i);
   end;
-  FUndoLog := NewLog;
 end;
 
 procedure TDatabase.Rollback(TxId: Integer; out RolledBackVars: TStringDynArray);
 var
-  i, idx, count: Integer;
-  NewLog: TUndoRecordArray;
-  varName: String;
+  i: Integer;
+  entry: TUndoEntry;
+  v: TDatabaseVariable;
 begin
   SetLength(RolledBackVars, 0);
 
-  { Percorre o Undo Log em ordem inversa para restaurar os valores anteriores }
-  for i := High(FUndoLog) downto 0 do
+  // Percorre o Undo Log em ordem inversa (LIFO) para restaurar os valores anteriores
+  for i := FUndoLog.Count - 1 downto 0 do
   begin
-    if FUndoLog[i].TxId = TxId then
+    entry := TUndoEntry(FUndoLog[i]);
+    if entry.TxId = TxId then
     begin
-      varName := FUndoLog[i].Item;
-      idx := FindVarIndex(varName);
-      if idx >= 0 then
+      v := FindVariable(entry.ItemName);
+      if v <> nil then
       begin
-        FVars[idx].CurrentValue := FUndoLog[i].OldValue;
-        FVars[idx].LastModifiedByTx := -1;
+        v.CurrentValue := entry.OldValue;
+        v.LastModifiedByTx := -1;
 
-        { Adiciona à lista de variáveis revertidas se não estiver presente }
         SetLength(RolledBackVars, Length(RolledBackVars) + 1);
         RolledBackVars[High(RolledBackVars)] := Format('%s: %d -> %d',
-          [varName, FUndoLog[i].NewValue, FUndoLog[i].OldValue]);
+          [v.Name, entry.NewValue, entry.OldValue]);
       end;
+      FUndoLog.Delete(i);
     end;
   end;
-
-  { Remove os registros da transação abortada do Undo Log }
-  SetLength(NewLog, 0);
-  count := 0;
-  for i := 0 to High(FUndoLog) do
-  begin
-    if FUndoLog[i].TxId <> TxId then
-    begin
-      SetLength(NewLog, count + 1);
-      NewLog[count] := FUndoLog[i];
-      Inc(count);
-    end;
-  end;
-  FUndoLog := NewLog;
 end;
 
 function TDatabase.GetValue(const AName: String): Integer;
 var
-  idx: Integer;
+  v: TDatabaseVariable;
 begin
-  idx := FindVarIndex(AName);
-  if idx >= 0 then
-    Result := FVars[idx].CurrentValue
+  v := FindVariable(AName);
+  if v <> nil then
+    Result := v.CurrentValue
   else
     Result := 0;
 end;
 
 function TDatabase.HasVariable(const AName: String): Boolean;
 begin
-  Result := (FindVarIndex(AName) >= 0);
-end;
-
-function TDatabase.GetAllVariables: TDatabaseVariableArray;
-begin
-  Result := FVars;
+  Result := (FindVariable(AName) <> nil);
 end;
 
 function TDatabase.GetVariablesFormatted: String;
 var
   i: Integer;
+  v: TDatabaseVariable;
 begin
   Result := '';
-  for i := 0 to High(FVars) do
+  for i := 0 to FVars.Count - 1 do
   begin
-    if Result <> '' then
-      Result := Result + ', ';
-    Result := Result + Format('%s=%d', [FVars[i].Name, FVars[i].CurrentValue]);
+    v := TDatabaseVariable(FVars[i]);
+    if Result <> '' then Result := Result + ', ';
+    Result := Result + Format('%s=%d', [v.Name, v.CurrentValue]);
   end;
   if Result = '' then
     Result := '(Nenhuma variável cadastrada)';
@@ -283,11 +301,19 @@ var
   i: Integer;
 begin
   Result := 0;
-  for i := 0 to High(FUndoLog) do
+  for i := 0 to FUndoLog.Count - 1 do
   begin
-    if FUndoLog[i].TxId = TxId then
+    if TUndoEntry(FUndoLog[i]).TxId = TxId then
       Inc(Result);
   end;
+end;
+
+procedure TDatabase.LogExecutionStep(StepNum: Integer; const KindStr: String; TxId: Integer;
+  const OpStr, Msg, Details: String);
+begin
+  // Implementação padrão vazia: banco em memória não grava histórico persistente.
+  // Classes derivadas (ex: TPostgresDatabase) sobrescrevem este método para persistir
+  // na tabela simulador_historico_execucoes.
 end;
 
 end.
