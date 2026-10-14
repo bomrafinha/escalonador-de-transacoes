@@ -80,6 +80,7 @@ type
 
     { Relatórios e Resumos }
     class procedure RenderFinalSummary(Scheduler: TStrict2PLScheduler);
+    class function GenerateReportText(Scheduler: TStrict2PLScheduler): String;
     class procedure SaveReportToFile(const FilePath: String; Scheduler: TStrict2PLScheduler);
   end;
 
@@ -398,51 +399,66 @@ begin
   PrintLine(78, '=');
 end;
 
-class procedure TConsoleUI.SaveReportToFile(const FilePath: String; Scheduler: TStrict2PLScheduler);
+class function TConsoleUI.GenerateReportText(Scheduler: TStrict2PLScheduler): String;
 var
-  f: TextFile;
+  sb: TStringList;
   snap: TSchedulerSnapshot;
   i: Integer;
 begin
+  sb := TStringList.Create;
   try
     snap := Scheduler.GetSnapshot;
+    sb.Add('=============================================================================');
+    sb.Add('     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL');
+    sb.Add('=============================================================================');
+    sb.Add('Data/Hora: ' + DateTimeToStr(Now));
+    sb.Add('Critério de Vítima para Deadlock: ' + VictimCriterionToStr(Scheduler.VictimCriterion));
+    sb.Add('');
+    sb.Add('HISTÓRIA INICIAL (HI):');
+    sb.Add('  ' + Scheduler.GetOriginalHIString);
+    sb.Add('');
+    sb.Add('HISTÓRIA FINAL DE EXECUÇÃO (HF):');
+    sb.Add('  ' + Scheduler.GetHFString(True));
+    sb.Add('');
+    sb.Add('ESTATÍSTICAS:');
+    sb.Add(Format('  Total de Passos:        %d', [snap.StepCount]));
+    sb.Add(Format('  Operações na HF:        %d', [Scheduler.FinalHistory.Count]));
+    sb.Add(Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
+    sb.Add(Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
+    sb.Add('');
+    sb.Add('ESTADO FINAL DO BANCO DE DADOS:');
+    sb.Add('  ' + snap.FormattedDatabase);
+    sb.Add('');
+    sb.Add('TRANSAÇÕES:');
+    sb.Add(snap.TransactionsSummary);
+    sb.Add('');
+    sb.Add('LOG DE PASSOS DETALHADOS:');
+    for i := 0 to High(Scheduler.LogEntries) do
+    begin
+      sb.Add(Format('[Passo %3d] %s', [Scheduler.LogEntries[i].StepNumber, Scheduler.LogEntries[i].Message]));
+      if Scheduler.LogEntries[i].Details <> '' then
+        sb.Add(Format('            Detalhe: %s', [Scheduler.LogEntries[i].Details]));
+    end;
+    sb.Add('');
+    sb.Add('=============================================================================');
+    sb.Add('Fim do Relatório.');
+    Result := sb.Text;
+  finally
+    sb.Free;
+  end;
+end;
+
+class procedure TConsoleUI.SaveReportToFile(const FilePath: String; Scheduler: TStrict2PLScheduler);
+var
+  f: TextFile;
+  reportText: String;
+begin
+  try
+    reportText := GenerateReportText(Scheduler);
     AssignFile(f, FilePath);
     Rewrite(f);
     try
-      WriteLn(f, '=============================================================================');
-      WriteLn(f, '     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL');
-      WriteLn(f, '=============================================================================');
-      WriteLn(f, 'Data/Hora: ', DateTimeToStr(Now));
-      WriteLn(f, 'Critério de Vítima para Deadlock: ', VictimCriterionToStr(Scheduler.VictimCriterion));
-      WriteLn(f);
-      WriteLn(f, 'HISTÓRIA INICIAL (HI):');
-      WriteLn(f, '  ', Scheduler.GetOriginalHIString);
-      WriteLn(f);
-      WriteLn(f, 'HISTÓRIA FINAL DE EXECUÇÃO (HF):');
-      WriteLn(f, '  ', Scheduler.GetHFString(True));
-      WriteLn(f);
-      WriteLn(f, 'ESTATÍSTICAS:');
-      WriteLn(f, Format('  Total de Passos:        %d', [snap.StepCount]));
-      WriteLn(f, Format('  Operações na HF:        %d', [Scheduler.FinalHistory.Count]));
-      WriteLn(f, Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
-      WriteLn(f, Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
-      WriteLn(f);
-      WriteLn(f, 'ESTADO FINAL DO BANCO DE DADOS:');
-      WriteLn(f, '  ', snap.FormattedDatabase);
-      WriteLn(f);
-      WriteLn(f, 'TRANSAÇÕES:');
-      WriteLn(f, snap.TransactionsSummary);
-      WriteLn(f);
-      WriteLn(f, 'LOG DE PASSOS DETALHADOS:');
-      for i := 0 to High(Scheduler.LogEntries) do
-      begin
-        WriteLn(f, Format('[Passo %3d] %s', [Scheduler.LogEntries[i].StepNumber, Scheduler.LogEntries[i].Message]));
-        if Scheduler.LogEntries[i].Details <> '' then
-          WriteLn(f, Format('            Detalhe: %s', [Scheduler.LogEntries[i].Details]));
-      end;
-      WriteLn(f);
-      WriteLn(f, '=============================================================================');
-      WriteLn(f, 'Fim do Relatório.');
+      Write(f, reportText);
     finally
       CloseFile(f);
     end;

@@ -55,6 +55,28 @@ begin
   end;
 end;
 
+function ReadFileContent(const FilePath: String): String;
+var
+  tf: TextFile;
+  line: String;
+begin
+  Result := '';
+  if not FileExists(FilePath) then Exit;
+  AssignFile(tf, FilePath);
+  {$I-}
+  Reset(tf);
+  {$I+}
+  if IOResult = 0 then
+  begin
+    while not Eof(tf) do
+    begin
+      ReadLn(tf, line);
+      Result := Result + line + sLineBreak;
+    end;
+    CloseFile(tf);
+  end;
+end;
+
 procedure TestParser;
 var
   res: TParseResult;
@@ -388,9 +410,7 @@ var
   wfg: TWaitForGraph;
   conflictTxIds: TIntegerDynArray;
   conflictModes: array[0..7] of TLockMode;
-  logContent: String;
-  tf: TextFile;
-  line: String;
+  execContent, errContent, resContent: String;
 begin
   WriteLn(sLineBreak + '--- Teste 10: Hierarquia de Exceções e Subsistema de Logs ---');
 
@@ -457,37 +477,43 @@ begin
     wfg.Free;
   end;
 
-  // 4. Subsistema de Logging (uLogger)
-  GLogger.LogFilePath := 'bin/test_audit.log';
-  GLogger.ClearLogFile;
-  LogInfo('TestModule', 'Verificação do subsistema de auditoria NASA');
-  LogError('TestModule', 'Mensagem de erro de teste');
+  // 4. Subsistema de Logs Separados (uLogger: Execução, Erro e Resultado)
+  GLogger.ExecutionLogPath := 'bin/test_exec.log';
+  GLogger.ErrorLogPath := 'bin/test_err.log';
+  GLogger.ResultLogPath := 'bin/test_res.log';
+  GLogger.ClearAllLogs;
 
-  AssertTrue(FileExists('bin/test_audit.log'), 'Logger: Arquivo de log criado e gravado');
-  logContent := '';
-  if FileExists('bin/test_audit.log') then
-  begin
-    AssignFile(tf, 'bin/test_audit.log');
-    {$I-}
-    Reset(tf);
-    {$I+}
-    if IOResult = 0 then
-    begin
-      while not Eof(tf) do
-      begin
-        ReadLn(tf, line);
-        logContent := logContent + line + ' ';
-      end;
-      CloseFile(tf);
-    end;
-  end;
-  AssertTrue(Pos('Verificação do subsistema de auditoria NASA', logContent) > 0,
-    'Logger: Mensagem INFO persistida com sucesso com timestamp e tag');
-  AssertTrue(Pos('Mensagem de erro de teste', logContent) > 0,
-    'Logger: Mensagem ERROR persistida com sucesso');
+  LogInfo('TestModule', 'Mensagem de execucao normal no fluxo');
+  LogError('TestModule', 'Mensagem de erro critico de teste');
+  LogResult('=== RELATORIO CONSOLIDADO DE TESTE ===' + sLineBreak + 'HF: r1(x) w1(x) c1');
 
-  // Restaura logfile padrão
-  GLogger.LogFilePath := 'simulador.log';
+  AssertTrue(FileExists('bin/test_exec.log'), 'Log Execução: Arquivo bin/test_exec.log gerado');
+  AssertTrue(FileExists('bin/test_err.log'), 'Log Erro: Arquivo bin/test_err.log gerado');
+  AssertTrue(FileExists('bin/test_res.log'), 'Log Resultados: Arquivo bin/test_res.log gerado');
+
+  execContent := ReadFileContent('bin/test_exec.log');
+  errContent := ReadFileContent('bin/test_err.log');
+  resContent := ReadFileContent('bin/test_res.log');
+
+  AssertTrue(Pos('Mensagem de execucao normal no fluxo', execContent) > 0,
+    'Log Execução: Contém fluxo cronológico de execução (INFO)');
+  AssertTrue(Pos('Mensagem de erro critico de teste', execContent) > 0,
+    'Log Execução: Contém espelhamento cronológico do erro ocorrido');
+
+  AssertTrue(Pos('Mensagem de erro critico de teste', errContent) > 0,
+    'Log Erro: Contém a mensagem de erro registrada');
+  AssertTrue(Pos('Mensagem de execucao normal no fluxo', errContent) = 0,
+    'Log Erro: Isolamento estrito - NÃO contém mensagens normais de execução');
+
+  AssertTrue(Pos('=== RELATORIO CONSOLIDADO DE TESTE ===', resContent) > 0,
+    'Log Resultados: Contém cabeçalho do relatório final da simulação');
+  AssertTrue(Pos('HF: r1(x) w1(x) c1', resContent) > 0,
+    'Log Resultados: Contém a História Final serializada');
+
+  // Restaura caminhos de log padrão
+  GLogger.ExecutionLogPath := 'execucao.log';
+  GLogger.ErrorLogPath := 'erro.log';
+  GLogger.ResultLogPath := 'resultado.log';
 end;
 
 begin

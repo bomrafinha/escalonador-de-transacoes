@@ -39,8 +39,11 @@ begin
       WriteLn;
       WriteLn(TConsoleUI.Colorize(Format('ERRO DE SINTAXE NA ENTRADA: %s', [parseRes.ErrorMessage]), acBrightRed));
       LogError('App', Format('Erro de sintaxe na entrada: %s', [parseRes.ErrorMessage]));
-      WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
-      ReadLn;
+      if InteractivePrompt then
+      begin
+        WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+        ReadLn;
+      end;
       Exit;
     end;
 
@@ -87,6 +90,8 @@ begin
     TConsoleUI.RenderFinalSummary(GScheduler);
     LogInfo('App', Format('Simulação concluída: %d passos executados, %d deadlocks tratados.',
       [Length(GScheduler.LogEntries), GScheduler.DeadlocksResolved]));
+    // Grava automaticamente o relatório final consolidado no log de resultados
+    LogResult(TConsoleUI.GenerateReportText(GScheduler));
 
     if InteractivePrompt then
     begin
@@ -114,8 +119,11 @@ begin
       LogError('App', Format('Erro durante execução da simulação: %s', [E.Message]));
       WriteLn;
       WriteLn(TConsoleUI.Colorize(Format('ERRO NA SIMULAÇÃO: %s', [E.Message]), acBrightRed));
-      WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
-      ReadLn;
+      if InteractivePrompt then
+      begin
+        WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+        ReadLn;
+      end;
     end;
   end;
 end;
@@ -376,7 +384,11 @@ begin
   WriteLn('  --postgres, --pg           Utiliza PostgreSQL como backend de banco de dados');
   WriteLn('  --no-color                 Desativa códigos de cores ANSI na saída');
   WriteLn('  -v, --verbose              Habilita logs detalhados em nível DEBUG');
-  WriteLn('  --log-file <caminho>       Define o arquivo de log (padrão: simulador.log)');
+  WriteLn('  --log-exec <caminho>       Define o arquivo de log de execução (padrão: execucao.log)');
+  WriteLn('  --log-error <caminho>      Define o arquivo de log de erros (padrão: erro.log)');
+  WriteLn('  --log-result <caminho>     Define o arquivo de log de resultados (padrão: resultado.log)');
+  WriteLn('  --log-dir <diretório>      Define o diretório base para todos os arquivos de log');
+  WriteLn('  --log-file <caminho>       Atalho para configurar o log de execução');
   WriteLn('  --log-console              Exibe mensagens de log também no console');
   WriteLn('  --test                     Executa a bateria de testes automatizados');
   WriteLn('  --help                     Exibe esta mensagem de ajuda');
@@ -430,11 +442,35 @@ begin
       GLogger.MinLevel := llDebug
     else if param = '--log-console' then
       GLogger.LogToConsole := True
+    else if param = '--log-exec' then
+    begin
+      Inc(i);
+      if i <= pCount then
+        GLogger.ExecutionLogPath := ParamStr(i);
+    end
+    else if param = '--log-error' then
+    begin
+      Inc(i);
+      if i <= pCount then
+        GLogger.ErrorLogPath := ParamStr(i);
+    end
+    else if param = '--log-result' then
+    begin
+      Inc(i);
+      if i <= pCount then
+        GLogger.ResultLogPath := ParamStr(i);
+    end
+    else if param = '--log-dir' then
+    begin
+      Inc(i);
+      if i <= pCount then
+        GLogger.SetLogDirectory(ParamStr(i));
+    end
     else if param = '--log-file' then
     begin
       Inc(i);
       if i <= pCount then
-        GLogger.LogFilePath := ParamStr(i);
+        GLogger.ExecutionLogPath := ParamStr(i);
     end
     else if (param = '-a') or (param = '--auto') then
       GStepByStep := False

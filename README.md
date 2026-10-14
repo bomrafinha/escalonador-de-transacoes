@@ -167,17 +167,20 @@ Todos os testes validam:
 - Rollback fiel no banco de dados e restauração da HF;
 - Conexão, persistência, rollback e auditoria no PostgreSQL real;
 - Hierarquia de exceções personalizadas (`ELockException`, `EDatabaseException`, `EDeadlockException`);
-- Subsistema de logs em arquivo com timestamps e níveis de severidade.
+- Subsistema de logs tripartido e isolado (`execucao.log`, `erro.log`, `resultado.log`).
 
 ---
 
-## 🛡️ Tratamento de Exceções e Subsistema de Logs
+## 🛡️ Tratamento de Exceções e Subsistema de Logs Tripartido
 
 O simulador adota robustez industrial ("nível NASA"):
 - **Hierarquia de Exceções OO:** Herdeiras de `ESimulatorException` (`EParserException`, `ELockException`, `EDeadlockException`, `EDatabaseException`, `ETransactionException`).
 - **Validação Defensiva:** Checagem rigorosa de nomes de itens, IDs de transação e estados inconsistentes.
-- **Subsistema de Logs (`uLogger.pas`):** Múltiplos níveis (`DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`), timestamps com milissegundos, gravação imediata (`flush`), tags de componentes e formatação estruturada de exceções.
-- **Zero Memory Leaks:** Gerenciamento com `heaptrc` atestando 0 blocos não liberados.
+- **Logs Separados por Finalidade (`uLogger.pas`):**
+  1. **Log de Execução (`execucao.log`):** Trilha cronológica completa com todos os passos do escalonador, requisições de lock, entradas em delay, upgrades e commits (`DEBUG`, `INFO`, `WARN`).
+  2. **Log de Erros (`erro.log`):** Exclusivo para exceções, erros sintáticos do parser, falhas de I/O e erros de banco de dados (`ERROR`, `FATAL`).
+  3. **Log de Resultados (`resultado.log`):** Relatório consolidado gerado ao término de cada simulação (História Inicial, História Final, estado final do banco de dados, estatísticas de deadlocks e tabela completa de passos executados).
+- **Zero Memory Leaks:** Gerenciamento com `heaptrc` atestando 0 blocos de memória não liberados.
 
 ---
 
@@ -189,8 +192,14 @@ O executável `./bin/simulador` pode ser executado diretamente por scripts de co
 # Executar um cenário pré-definido em modo automático contínuo:
 ./bin/simulador --scenario 4 --auto
 
-# Executar com logs detalhados (DEBUG) e arquivo de log personalizado:
-./bin/simulador -s 4 --auto --verbose --log-file simulador.log --log-console
+# Executar com logs detalhados (DEBUG) e arquivos de log customizados:
+./bin/simulador -s 4 --auto --verbose --log-exec exec.log --log-error err.log --log-result res.log
+
+# Configurar diretório base de logs:
+./bin/simulador -s 4 --auto --log-dir logs/
+
+# Exibir logs simultaneamente no console:
+./bin/simulador -s 4 --auto --log-console
 
 # Executar com backend do PostgreSQL real:
 ./bin/simulador --scenario 4 --postgres --auto

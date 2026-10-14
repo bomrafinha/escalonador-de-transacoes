@@ -59,12 +59,15 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
    - **Parser Flexível:** Aceita notação tradicional (`r1(x) w1(x) c1`), colchetes (`r1[x]; c1`), parâmetros funcionais (`r(1, x); c(1)`), espaços, tabulações e quebras de linha.
    - **Carregamento de Arquivos:** Permite carregar arquivos de texto externos com histórias.
    - **Exportação de Relatórios:** Salva o log completo de execução e o estado final em arquivo texto.
-   - **Bateria Automatizada de Testes:** Suíte de 55 testes unitários e de integração validando todos os cenários sem qualquer falha.
+   - **Bateria Automatizada de Testes:** Suíte de 61 testes unitários e de integração validando todos os cenários sem qualquer falha.
 
-7. **Tratamento Robusto de Exceções e Subsistema de Auditoria/Logs ("Nível NASA"):**
+7. **Tratamento Robusto de Exceções e Subsistema de Auditoria/Logs Tripartido ("Nível NASA"):**
    - **Hierarquia de Exceções Tipadas em Orientação a Objetos:** Classes derivadas de `ESimulatorException` especializadas para cada camada arquitetural: `EParserException`, `ELockException`, `EDeadlockException`, `EDatabaseException` e `ETransactionException`.
    - **Programação Defensiva:** Validações de pré-condições em todas as operações de banco, locks e transições de estado, impedindo qualquer estado inconsistente.
-   - **Subsistema de Logging Autônomo e Imediato (`uLogger.pas`):** Suporte a níveis de criticidade (`DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`), formatação com timestamps de precisão em milissegundos (`yyyy-mm-dd hh:nn:ss.zzz`), identificação de componentes de origem (`[LockManager]`, `[WFG]`, `[Scheduler]`, `[Database]`, `[Parser]`), *flush* contínuo em disco (`simulador.log`) e saída opcional no console.
+   - **Logs Tripartidos e Rigorosamente Isolados (`uLogger.pas`):**
+     1. **Log de Execução (`execucao.log`):** Trilha cronológica passo a passo de todas as requisições de lock, detecções de conflito, entradas em delay, upgrades e desimpedimento no commit (`DEBUG`, `INFO`, `WARN`).
+     2. **Log de Erros (`erro.log`):** Canal de contenção exclusivo para exceções, erros sintáticos de parser, falhas de I/O e inconsistências (`ERROR`, `FATAL`).
+     3. **Log de Resultados (`resultado.log`):** Relatório consolidado final gerado a cada simulação concluída, contendo HI, HF serializada, estado final do BD, transações e tabela de passos executados.
    - **Zero Vazamentos de Memória (*Zero Memory Leaks*):** Verificado e validado com o utilitário `heaptrc` do Free Pascal (`0 unfreed memory blocks`).
 
 ### 2.2. Características Não Implementadas (Delimitação do Escopo)
@@ -138,7 +141,13 @@ Ao término da execução, é gerado um sumário com:
 - Estatísticas totais: passos executados, operações na HF, deadlocks detectados e tratados, rollbacks realizados e o critério de vítima aplicado;
 - Estado final de cada variável do banco de dados em memória;
 - Situação final de cada transação (todas finalizadas com `COMMITTED`).
-- Opção para gravar todo o histórico em arquivo texto (`relatorio_execucao.txt`).
+- Opção para gravar todo o histórico em arquivo texto personalizado (`relatorio_execucao.txt`).
+
+### 4.3. Subsistema de Saída de Logs Tripartido
+Além da visualização em console ANSI, o simulador divide a emissão de registros em três canais isolados:
+1. **`execucao.log` (Log de Execução):** Histórico cronológico completo de eventos e passos do escalonador, requisições e liberações de locks.
+2. **`erro.log` (Log de Erro):** Isolamento estrito de exceções, erros sintáticos da entrada e falhas de runtime.
+3. **`resultado.log` (Log de Resultados):** Registro consolidado de cada simulação finalizada (HI, HF serializada, estado final do banco e log estruturado).
 
 ---
 
