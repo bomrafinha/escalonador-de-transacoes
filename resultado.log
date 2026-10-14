@@ -1,0 +1,54 @@
+=============================================================================
+     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL
+=============================================================================
+Data/Hora: 13-10-26 22:36:27
+Critério de Vítima para Deadlock: Menor número de operações na HF
+
+HISTÓRIA INICIAL (HI):
+  r1(x) r2(y) w1(y) w2(x) c1 c2 r2(y) w2(x) c2
+
+HISTÓRIA FINAL DE EXECUÇÃO (HF):
+  r1(x) w1(y,10) c1 r2(y) w2(x,20) c2
+
+ESTATÍSTICAS:
+  Total de Passos:        11
+  Operações na HF:        6
+  Deadlocks Tratados:     1
+  Rollbacks Executados:   1
+
+ESTADO FINAL DO BANCO DE DADOS:
+  x=20, y=10
+
+TRANSAÇÕES:
+  • T1  : COMMITTED | Ops na HF: 3 | Reinícios: 0
+  • T2  : COMMITTED | Ops na HF: 3 | Reinícios: 1
+
+LOG DE PASSOS DETALHADOS:
+[Passo   1] Lock Compartilhado S(x) CONCEDIDO para T1. r1(x) executada e posta na HF.
+            Detalhe: Protocolo 2PL Strict: Leitura autorizada no dado "x".
+[Passo   2] Lock Compartilhado S(y) CONCEDIDO para T2. r2(y) executada e posta na HF.
+            Detalhe: Protocolo 2PL Strict: Leitura autorizada no dado "y".
+[Passo   3] CONFLITO: T1 solicitou X(y), incompatível com [T2(S (Compartilhado))] -> T1 entra em DELAY.
+            Detalhe: Arestas de espera no WFG. Operação w1(y) retida.
+[Passo   4] CONFLITO: T2 solicitou X(x), incompatível com [T1(S (Compartilhado))] -> T2 entra em DELAY.
+            Detalhe: Arestas de espera no WFG. Operação w2(x) retida.
+[Passo   5] DEADLOCK DETECTADO: Ciclo de espera [T1 -> T2 -> T1]
+            Detalhe: O Grafo de Espera (WFG) identificou uma dependência circular.
+[Passo   6] Vítima T2 abortada e revertida. Operações retiradas da HF e reinseridas no final da HI.
+            Detalhe: Critério aplicado: Menor número de operações na HF
+Explicação: T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.
+Rollback no BD: Nenhuma escrita precisou ser desfeita
+[Passo   7] T1 DESBLOQUEADA: Lock X (Exclusivo) em "y" concedido! Operação w1(y,10) executada e posta na HF.
+            Detalhe: A liberação do lock em "y" permitiu desobstruir T1 da fila.
+[Passo   8] COMMIT T1: c1 adicionado à HF. Todos os locks de T1 LIBERADOS (2 itens).
+            Detalhe: Strict 2PL: Bloqueios mantidos até o commit liberados. Despertando transações...
+[Passo   9] Lock Compartilhado S(y) CONCEDIDO para T2. r2(y) executada e posta na HF.
+            Detalhe: Protocolo 2PL Strict: Leitura autorizada no dado "y".
+[Passo  10] Lock Exclusivo X(x) CONCEDIDO para T2. w2(x,20) executada e posta na HF.
+            Detalhe: Dado "x" atualizado para 20 no banco em memória.
+[Passo  11] COMMIT T2: c2 adicionado à HF. Todos os locks de T2 LIBERADOS (2 itens).
+            Detalhe: Strict 2PL: Bloqueios mantidos até o commit liberados. Despertando transações...
+
+=============================================================================
+Fim do Relatório.
+

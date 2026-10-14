@@ -11,7 +11,6 @@
 bin/
 relatorio_execucao.txt
 resultado*.txt
-*.log
 
 # IDEs & Editor
 .vscode/

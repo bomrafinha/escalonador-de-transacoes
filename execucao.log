@@ -1,0 +1,333 @@
+2026-10-13 22:36:14.463 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:14.463 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:14.463 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:14.463 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:14.463 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.463 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:14.463 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:36:14.463 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.463 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.463 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T2 em "y".
+2026-10-13 22:36:14.463 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.463 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.463 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 3 transações, 1 variáveis.
+2026-10-13 22:36:14.463 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.463 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 3 transações.
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Parser     ] História processada com sucesso: 4 operações, 2 transações, 1 variáveis.
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] Carregando história com 4 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] História carregada com sucesso: 4 operações na fila HI, 2 transações.
+2026-10-13 22:36:14.464 [WARN ] [LockManager] CONFLITO: Lock S (Compartilhado) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] Carregando história com 3 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] História carregada com sucesso: 3 operações na fila HI, 1 transações.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:14.464 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:14.464 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:14.464 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:36:14.464 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:14.464 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:36:14.464 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.464 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.464 [INFO ] [Parser     ] História processada com sucesso: 9 operações, 3 transações, 3 variáveis.
+2026-10-13 22:36:14.465 [INFO ] [Scheduler  ] Carregando história com 9 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.465 [INFO ] [Scheduler  ] História carregada com sucesso: 9 operações na fila HI, 3 transações.
+2026-10-13 22:36:14.465 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:14.465 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "z". Entra em espera.
+2026-10-13 22:36:14.465 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T3 em "x". Entra em espera.
+2026-10-13 22:36:14.465 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T3 -> T1 (Nós: 3)
+2026-10-13 22:36:14.465 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T3 -> T1]. Vítima selecionada: T3 (T3 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:14.465 [WARN ] [Database   ] Iniciando ROLLBACK de T3 no BD em memória...
+2026-10-13 22:36:14.465 [INFO ] [Database   ] ROLLBACK de T3 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:14.465 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.465 [INFO ] [Scheduler  ] Vítima T3 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:14.465 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.465 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.465 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.465 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.465 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.465 [INFO ] [LockManager] Todos os locks de T3 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.465 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:36:14.465 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:36:14.465 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.465 [INFO ] [DataModule ] Tentando conectar ao PostgreSQL [rafinha@:escalonador_sgbd]...
+2026-10-13 22:36:14.470 [INFO ] [DataModule ] Conexão com PostgreSQL ativa e esquema inicializado.
+2026-10-13 22:36:14.470 [INFO ] [DataModule ] Executando limpeza completa de tabelas (TRUNCATE) no PostgreSQL...
+2026-10-13 22:36:14.478 [INFO ] [DataModule ] Todas as tabelas do simulador foram limpas com sucesso.
+2026-10-13 22:36:14.497 [WARN ] [DataModule ] Iniciando ROLLBACK de T1 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:36:14.505 [INFO ] [DataModule ] ROLLBACK de T1 finalizado no PostgreSQL: 1 variáveis restauradas.
+2026-10-13 22:36:14.505 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:36:14.505 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:36:14.515 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.515 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:14.521 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:14.521 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:14.521 [INFO ] [DataModule ] Reinicializando dados para os valores iniciais no PostgreSQL...
+2026-10-13 22:36:14.523 [INFO ] [DataModule ] Valores restaurados e simulador_undo_log truncado com sucesso.
+2026-10-13 22:36:14.526 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:14.535 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:14.536 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:14.537 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:36:14.538 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:14.538 [WARN ] [DataModule ] Iniciando ROLLBACK de T2 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:36:14.541 [INFO ] [DataModule ] ROLLBACK de T2 finalizado no PostgreSQL: 0 variáveis restauradas.
+2026-10-13 22:36:14.541 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:36:14.541 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:14.541 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:14.541 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:14.551 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.551 [INFO ] [DataModule ] Consolidando COMMIT de T1 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:14.552 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.565 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:14.565 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:14.566 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:14.571 [INFO ] [DataModule ] Fechando conexão com o PostgreSQL...
+2026-10-13 22:36:23.156 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:23.157 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:23.157 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:23.157 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:23.157 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.157 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:23.157 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:36:23.157 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.157 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.158 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T2 em "y".
+2026-10-13 22:36:23.158 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.158 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.158 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 3 transações, 1 variáveis.
+2026-10-13 22:36:23.158 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.158 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 3 transações.
+2026-10-13 22:36:23.159 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:23.159 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.159 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:23.159 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.159 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:23.159 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.159 [INFO ] [Parser     ] História processada com sucesso: 4 operações, 2 transações, 1 variáveis.
+2026-10-13 22:36:23.159 [INFO ] [Scheduler  ] Carregando história com 4 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.159 [INFO ] [Scheduler  ] História carregada com sucesso: 4 operações na fila HI, 2 transações.
+2026-10-13 22:36:23.160 [WARN ] [LockManager] CONFLITO: Lock S (Compartilhado) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:23.160 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.160 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.160 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:36:23.160 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.160 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:36:23.160 [INFO ] [Scheduler  ] Carregando história com 3 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.160 [INFO ] [Scheduler  ] História carregada com sucesso: 3 operações na fila HI, 1 transações.
+2026-10-13 22:36:23.160 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:36:23.161 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.161 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.161 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:23.161 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.161 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:23.161 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:23.162 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:23.162 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:36:23.162 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:23.162 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:36:23.162 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:23.162 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.162 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:23.162 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.162 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.163 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.163 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.163 [INFO ] [Parser     ] História processada com sucesso: 9 operações, 3 transações, 3 variáveis.
+2026-10-13 22:36:23.163 [INFO ] [Scheduler  ] Carregando história com 9 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.163 [INFO ] [Scheduler  ] História carregada com sucesso: 9 operações na fila HI, 3 transações.
+2026-10-13 22:36:23.164 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:23.164 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "z". Entra em espera.
+2026-10-13 22:36:23.164 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T3 em "x". Entra em espera.
+2026-10-13 22:36:23.164 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T3 -> T1 (Nós: 3)
+2026-10-13 22:36:23.164 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T3 -> T1]. Vítima selecionada: T3 (T3 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:23.164 [WARN ] [Database   ] Iniciando ROLLBACK de T3 no BD em memória...
+2026-10-13 22:36:23.164 [INFO ] [Database   ] ROLLBACK de T3 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:23.164 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.164 [INFO ] [Scheduler  ] Vítima T3 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:23.165 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.165 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.165 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.165 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.165 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.165 [INFO ] [LockManager] Todos os locks de T3 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.166 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:36:23.166 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:36:23.166 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.166 [INFO ] [DataModule ] Tentando conectar ao PostgreSQL [rafinha@:escalonador_sgbd]...
+2026-10-13 22:36:23.172 [INFO ] [DataModule ] Conexão com PostgreSQL ativa e esquema inicializado.
+2026-10-13 22:36:23.172 [INFO ] [DataModule ] Executando limpeza completa de tabelas (TRUNCATE) no PostgreSQL...
+2026-10-13 22:36:23.180 [INFO ] [DataModule ] Todas as tabelas do simulador foram limpas com sucesso.
+2026-10-13 22:36:23.202 [WARN ] [DataModule ] Iniciando ROLLBACK de T1 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:36:23.207 [INFO ] [DataModule ] ROLLBACK de T1 finalizado no PostgreSQL: 1 variáveis restauradas.
+2026-10-13 22:36:23.207 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:36:23.207 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:36:23.219 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.219 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:23.224 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:23.224 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:23.224 [INFO ] [DataModule ] Reinicializando dados para os valores iniciais no PostgreSQL...
+2026-10-13 22:36:23.227 [INFO ] [DataModule ] Valores restaurados e simulador_undo_log truncado com sucesso.
+2026-10-13 22:36:23.231 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:23.242 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:23.243 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:23.244 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:36:23.245 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:23.245 [WARN ] [DataModule ] Iniciando ROLLBACK de T2 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:36:23.247 [INFO ] [DataModule ] ROLLBACK de T2 finalizado no PostgreSQL: 0 variáveis restauradas.
+2026-10-13 22:36:23.247 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:36:23.247 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:23.248 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:23.248 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:23.257 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.258 [INFO ] [DataModule ] Consolidando COMMIT de T1 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:23.259 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.276 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:23.276 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:36:23.277 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:23.283 [INFO ] [DataModule ] Fechando conexão com o PostgreSQL...
+2026-10-13 22:36:27.691 [INFO ] [App        ] Iniciando simulação: Cenário 4: Deadlock Clássico 2x2 com Rollback e Reinício
+2026-10-13 22:36:27.691 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:36:27.691 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:36:27.691 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:36:27.691 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:36:27.691 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:36:27.691 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:36:27.691 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:36:27.691 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:36:27.691 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:36:27.691 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:36:27.691 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:36:27.692 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:27.692 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:27.692 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:36:27.692 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:36:27.692 [INFO ] [App        ] Simulação concluída: 11 passos executados, 1 deadlocks tratados.
+2026-10-13 22:36:27.692 [INFO ] [ResultLog  ] Resultado consolidado gravado com sucesso em "resultado.log".
+2026-10-13 22:36:44.670 [INFO ] [App        ] Iniciando simulação: História informada via linha de comando
+2026-10-13 22:36:44.670 [WARN ] [Parser     ] Erro no elemento 2 ("invalid_syntax_token"): Formato de operação desconhecido ou inválido: "invalid_syntax_token"
+2026-10-13 22:36:44.670 [ERROR] [App        ] Erro de sintaxe na entrada: Erro no elemento 2 ("invalid_syntax_token"): Formato de operação desconhecido ou inválido: "invalid_syntax_token"
+2026-10-13 22:37:33.854 [INFO ] [App        ] Iniciando simulação: História informada via linha de comando
+2026-10-13 22:37:33.855 [WARN ] [Parser     ] Erro no elemento 2 ("invalid_syntax_token"): Formato de operação desconhecido ou inválido: "invalid_syntax_token"
+2026-10-13 22:37:33.855 [ERROR] [App        ] Erro de sintaxe na entrada: Erro no elemento 2 ("invalid_syntax_token"): Formato de operação desconhecido ou inválido: "invalid_syntax_token"
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.340 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:39:22.340 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.340 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T2 em "y".
+2026-10-13 22:39:22.340 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 3 transações, 1 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.340 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 3 transações.
+2026-10-13 22:39:22.340 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.340 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.340 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:39:22.340 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.340 [INFO ] [Parser     ] História processada com sucesso: 4 operações, 2 transações, 1 variáveis.
+2026-10-13 22:39:22.340 [INFO ] [Scheduler  ] Carregando história com 4 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] História carregada com sucesso: 4 operações na fila HI, 2 transações.
+2026-10-13 22:39:22.341 [WARN ] [LockManager] CONFLITO: Lock S (Compartilhado) negado para T2 em "x". Entra em espera.
+2026-10-13 22:39:22.341 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.341 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 0 entradas do Undo Log.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.341 [INFO ] [Parser     ] História processada com sucesso: 3 operações, 1 transações, 1 variáveis.
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] Carregando história com 3 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] História carregada com sucesso: 3 operações na fila HI, 1 transações.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] UPGRADE de Lock S->X concedido para T1 em "x".
+2026-10-13 22:39:22.341 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] Todos os locks de T1 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.341 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:39:22.341 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:39:22.341 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:39:22.341 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:39:22.341 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:39:22.341 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:39:22.341 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.341 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:39:22.341 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.341 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.342 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.342 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.342 [INFO ] [Parser     ] História processada com sucesso: 9 operações, 3 transações, 3 variáveis.
+2026-10-13 22:39:22.342 [INFO ] [Scheduler  ] Carregando história com 9 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.342 [INFO ] [Scheduler  ] História carregada com sucesso: 9 operações na fila HI, 3 transações.
+2026-10-13 22:39:22.342 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:39:22.342 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "z". Entra em espera.
+2026-10-13 22:39:22.342 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T3 em "x". Entra em espera.
+2026-10-13 22:39:22.342 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T3 -> T1 (Nós: 3)
+2026-10-13 22:39:22.342 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T3 -> T1]. Vítima selecionada: T3 (T3 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:39:22.342 [WARN ] [Database   ] Iniciando ROLLBACK de T3 no BD em memória...
+2026-10-13 22:39:22.342 [INFO ] [Database   ] ROLLBACK de T3 finalizado: 0 alterações desfeitas.
+2026-10-13 22:39:22.342 [INFO ] [LockManager] Todos os locks de T3 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.342 [INFO ] [Scheduler  ] Vítima T3 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:39:22.342 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.342 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.342 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.342 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.342 [INFO ] [Database   ] Commit T3 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.342 [INFO ] [LockManager] Todos os locks de T3 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.342 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:39:22.342 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:39:22.342 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.343 [INFO ] [DataModule ] Tentando conectar ao PostgreSQL [rafinha@:escalonador_sgbd]...
+2026-10-13 22:39:22.348 [INFO ] [DataModule ] Conexão com PostgreSQL ativa e esquema inicializado.
+2026-10-13 22:39:22.348 [INFO ] [DataModule ] Executando limpeza completa de tabelas (TRUNCATE) no PostgreSQL...
+2026-10-13 22:39:22.355 [INFO ] [DataModule ] Todas as tabelas do simulador foram limpas com sucesso.
+2026-10-13 22:39:22.374 [WARN ] [DataModule ] Iniciando ROLLBACK de T1 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:39:22.378 [INFO ] [DataModule ] ROLLBACK de T1 finalizado no PostgreSQL: 1 variáveis restauradas.
+2026-10-13 22:39:22.378 [WARN ] [Database   ] Iniciando ROLLBACK de T1 no BD em memória...
+2026-10-13 22:39:22.378 [INFO ] [Database   ] ROLLBACK de T1 finalizado: 1 alterações desfeitas.
+2026-10-13 22:39:22.390 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.390 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:39:22.394 [INFO ] [Parser     ] História processada com sucesso: 6 operações, 2 transações, 2 variáveis.
+2026-10-13 22:39:22.394 [INFO ] [Scheduler  ] Carregando história com 6 operações para escalonamento Strict 2PL...
+2026-10-13 22:39:22.394 [INFO ] [DataModule ] Reinicializando dados para os valores iniciais no PostgreSQL...
+2026-10-13 22:39:22.397 [INFO ] [DataModule ] Valores restaurados e simulador_undo_log truncado com sucesso.
+2026-10-13 22:39:22.399 [INFO ] [Scheduler  ] História carregada com sucesso: 6 operações na fila HI, 2 transações.
+2026-10-13 22:39:22.409 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T1 em "y". Entra em espera.
+2026-10-13 22:39:22.410 [WARN ] [LockManager] CONFLITO: Lock X (Exclusivo) negado para T2 em "x". Entra em espera.
+2026-10-13 22:39:22.411 [WARN ] [WFG        ] DEADLOCK DETECTADO! Ciclo de dependência: T1 -> T2 -> T1 (Nós: 2)
+2026-10-13 22:39:22.412 [WARN ] [Scheduler  ] DEADLOCK: Ciclo [T1 -> T2 -> T1]. Vítima selecionada: T2 (T2 selecionada como vítima por ter o menor número de operações na HF (1 concluídas), minimizando trabalho perdido e custo de rollback.).
+2026-10-13 22:39:22.412 [WARN ] [DataModule ] Iniciando ROLLBACK de T2 no PostgreSQL via simulador_undo_log...
+2026-10-13 22:39:22.414 [INFO ] [DataModule ] ROLLBACK de T2 finalizado no PostgreSQL: 0 variáveis restauradas.
+2026-10-13 22:39:22.414 [WARN ] [Database   ] Iniciando ROLLBACK de T2 no BD em memória...
+2026-10-13 22:39:22.414 [INFO ] [Database   ] ROLLBACK de T2 finalizado: 0 alterações desfeitas.
+2026-10-13 22:39:22.414 [INFO ] [LockManager] Todos os locks de T2 liberados (1 recursos desimpedidos).
+2026-10-13 22:39:22.414 [INFO ] [Scheduler  ] Vítima T2 reinserida com sucesso ao final da HI. Reinício #1.
+2026-10-13 22:39:22.425 [INFO ] [Database   ] Commit T1 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.425 [INFO ] [DataModule ] Consolidando COMMIT de T1 no PostgreSQL: descartando undo_log.
+2026-10-13 22:39:22.425 [INFO ] [LockManager] Todos os locks de T1 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.438 [INFO ] [Database   ] Commit T2 no BD em memória: descartando 1 entradas do Undo Log.
+2026-10-13 22:39:22.438 [INFO ] [DataModule ] Consolidando COMMIT de T2 no PostgreSQL: descartando undo_log.
+2026-10-13 22:39:22.439 [INFO ] [LockManager] Todos os locks de T2 liberados (2 recursos desimpedidos).
+2026-10-13 22:39:22.445 [INFO ] [DataModule ] Fechando conexão com o PostgreSQL...
