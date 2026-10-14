@@ -184,6 +184,8 @@ function VictimCriterionDescription(Crit: TVictimCriterion): String;
 
 implementation
 
+{$WARN 5024 OFF} // Desativa hints de parâmetros intencionalmente não utilizados em métodos polimórficos de TOperation
+
 { TOperation }
 
 constructor TOperation.Create(ATxId: Integer; const AItem: String);

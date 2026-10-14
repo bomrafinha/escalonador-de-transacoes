@@ -65,7 +65,7 @@ help:
 	@echo "Comandos disponíveis no Makefile:"
 	@echo "  make         - Compila o simulador e a suíte de testes (fpc)"
 	@echo "  make run     - Executa o simulador em modo interativo"
-	@echo "  make test    - Compila e executa a bateria de 37 testes automatizados"
+	@echo "  make test    - Compila e executa a bateria de 47 testes automatizados"
 	@echo "  make lazarus - Compila o projeto Lazarus usando lazbuild"
 	@echo "  make clean   - Remove binários e arquivos intermediários (.o, .ppu)"
 	@echo "  make help    - Exibe esta mensagem de ajuda"

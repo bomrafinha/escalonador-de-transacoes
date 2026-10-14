@@ -22,6 +22,7 @@ type
     FCurrentValue: Integer;
     FInitialValue: Integer;
     FLastModifiedByTx: Integer;
+    FLastReadByTx: Integer;
   public
     constructor Create(const AName: String; AInitialValue: Integer = 0);
 
@@ -33,6 +34,7 @@ type
     property CurrentValue: Integer read FCurrentValue write FCurrentValue;
     property InitialValue: Integer read FInitialValue write FInitialValue;
     property LastModifiedByTx: Integer read FLastModifiedByTx write FLastModifiedByTx;
+    property LastReadByTx: Integer read FLastReadByTx write FLastReadByTx;
   end;
 
   { Objeto que representa um Registro de Undo para Rollback }
@@ -100,16 +102,19 @@ begin
   FCurrentValue := AInitialValue;
   FInitialValue := AInitialValue;
   FLastModifiedByTx := -1;
+  FLastReadByTx := -1;
 end;
 
 procedure TDatabaseVariable.Reset;
 begin
   FCurrentValue := FInitialValue;
   FLastModifiedByTx := -1;
+  FLastReadByTx := -1;
 end;
 
 function TDatabaseVariable.Read(TxId: Integer): Integer;
 begin
+  FLastReadByTx := TxId;
   Result := FCurrentValue;
 end;
 
@@ -241,6 +246,7 @@ var
   entry: TUndoEntry;
   v: TDatabaseVariable;
 begin
+  RolledBackVars := nil;
   SetLength(RolledBackVars, 0);
 
   // Percorre o Undo Log em ordem inversa (LIFO) para restaurar os valores anteriores
@@ -308,6 +314,7 @@ begin
   end;
 end;
 
+{$PUSH}{$WARN 5024 OFF}
 procedure TDatabase.LogExecutionStep(StepNum: Integer; const KindStr: String; TxId: Integer;
   const OpStr, Msg, Details: String);
 begin
@@ -315,5 +322,6 @@ begin
   // Classes derivadas (ex: TPostgresDatabase) sobrescrevem este método para persistir
   // na tabela simulador_historico_execucoes.
 end;
+{$POP}
 
 end.

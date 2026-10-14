@@ -290,6 +290,7 @@ begin
     db.Rollback(1, rolledBack);
     AssertTrue(db.GetValue('saldo') = 100, 'Valor após rollback retornou para 100');
     AssertTrue(Length(rolledBack) = 1, 'Undo log registrou 1 reversão');
+    SetLength(rolledBack, 0);
 
     // T2 escreve e comita: valor deve persistir
     db.Write(2, 'saldo', 500);
@@ -328,6 +329,7 @@ begin
     pgDB.Rollback(1, rolledBack);
     AssertTrue(pgDB.Read(0, 'saldo') = 100, 'PostgreSQL: Rollback restaurou valor anterior (100)');
     AssertTrue(pgDB.GetUndoLogCountForTx(1) = 0, 'PostgreSQL: simulador_undo_log de T1 limpo após Rollback');
+    SetLength(rolledBack, 0);
 
     // T2 escreve e comita: valor deve persistir
     pgDB.Write(2, 'saldo', 500);
@@ -378,7 +380,7 @@ begin
   WriteLn('=============================================================================');
 
   if FailedTests > 0 then
-    Halt(1)
+    ExitCode := 1
   else
-    Halt(0);
+    ExitCode := 0;
 end.

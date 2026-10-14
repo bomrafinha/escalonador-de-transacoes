@@ -159,6 +159,11 @@ end;
 
 destructor TTransaction.Destroy;
 begin
+  if FBlockedOp <> nil then
+  begin
+    FBlockedOp.Free;
+    FBlockedOp := nil;
+  end;
   FDeferredOps.Free;
   FExecutedOps.Free;
   FOriginalOps.Free;
@@ -173,6 +178,8 @@ end;
 procedure TTransaction.EnterDelay(ABlockedOp: TOperation; const AItem: String; AMode: TLockMode);
 begin
   FState := tsDelayed;
+  if (FBlockedOp <> nil) and (FBlockedOp <> ABlockedOp) then
+    FBlockedOp.Free;
   FBlockedOp := ABlockedOp;
   FWaitingForItem := AItem;
   FWaitingForMode := AMode;
@@ -181,7 +188,7 @@ end;
 procedure TTransaction.WakeUp;
 begin
   FState := tsActive;
-  FBlockedOp := nil;
+  FBlockedOp := nil; // A posse foi transferida para FFinalHistory
   FWaitingForItem := '';
   FWaitingForMode := lmNone;
 end;
@@ -189,7 +196,11 @@ end;
 procedure TTransaction.Commit;
 begin
   FState := tsCommitted;
-  FBlockedOp := nil;
+  if FBlockedOp <> nil then
+  begin
+    FBlockedOp.Free;
+    FBlockedOp := nil;
+  end;
   FWaitingForItem := '';
   FWaitingForMode := lmNone;
 end;
@@ -197,7 +208,11 @@ end;
 procedure TTransaction.Abort;
 begin
   FState := tsAborted;
-  FBlockedOp := nil;
+  if FBlockedOp <> nil then
+  begin
+    FBlockedOp.Free;
+    FBlockedOp := nil;
+  end;
   FWaitingForItem := '';
   FWaitingForMode := lmNone;
 end;
@@ -205,7 +220,11 @@ end;
 procedure TTransaction.ResetForRestart;
 begin
   FState := tsNotStarted;
-  FBlockedOp := nil;
+  if FBlockedOp <> nil then
+  begin
+    FBlockedOp.Free;
+    FBlockedOp := nil;
+  end;
   FWaitingForItem := '';
   FWaitingForMode := lmNone;
   FExecutedOps.Clear;
@@ -549,6 +568,8 @@ var
   k, wVal: Integer;
   releasedItems: TStringDynArray;
 begin
+  conflictModes := nil;
+  conflictTxIds := nil;
   Result := True;
   if (Tx = nil) or (Tx.State <> tsActive) then Exit(False);
 
@@ -639,6 +660,9 @@ var
   releasedItems: TStringDynArray;
   conflictsStr: String;
 begin
+  conflictModes := nil;
+  conflictTxIds := nil;
+  releasedItems := nil;
   if IsFinished then
   begin
     LogStep(sakSimulationFinished, 0, '',

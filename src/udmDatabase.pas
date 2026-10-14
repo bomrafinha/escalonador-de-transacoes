@@ -89,6 +89,29 @@ end;
 destructor TdmDatabase.Destroy;
 begin
   Disconnect;
+  if FQuery <> nil then
+  begin
+    FQuery.Close;
+    FQuery.DataBase := nil;
+    FQuery.Transaction := nil;
+    FQuery.Free;
+    FQuery := nil;
+  end;
+  if FTrans <> nil then
+  begin
+    if FTrans.Active then
+      FTrans.Commit;
+    FTrans.DataBase := nil;
+    FTrans.Free;
+    FTrans := nil;
+  end;
+  if FConn <> nil then
+  begin
+    FConn.Connected := False;
+    FConn.Transaction := nil;
+    FConn.Free;
+    FConn := nil;
+  end;
   inherited Destroy;
 end;
 
@@ -237,6 +260,7 @@ begin
   Result := 0;
   if not FIsConnected then Exit;
   cleanVar := Trim(AName);
+  if TxId <> 0 then ; // Mantido para compatibilidade e auditoria de leituras por transação
 
   try
     if not FTrans.Active then
@@ -296,7 +320,9 @@ var
   undoItems: array of TUndoItem;
   count, i: Integer;
 begin
+  RolledBackVars := nil;
   SetLength(RolledBackVars, 0);
+  undoItems := nil;
   if not FIsConnected then Exit;
 
   try

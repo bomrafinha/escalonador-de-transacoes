@@ -10,7 +10,7 @@ program escalonador;
 {$mode objfpc}{$H+}
 
 uses
-  SysUtils, Classes, CustApp,
+  SysUtils, Classes,
   uTypes, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
 
 var

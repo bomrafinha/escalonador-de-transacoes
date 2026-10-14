@@ -59,7 +59,7 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
    - **Parser Flexível:** Aceita notação tradicional (`r1(x) w1(x) c1`), colchetes (`r1[x]; c1`), parâmetros funcionais (`r(1, x); c(1)`), espaços, tabulações e quebras de linha.
    - **Carregamento de Arquivos:** Permite carregar arquivos de texto externos com histórias.
    - **Exportação de Relatórios:** Salva o log completo de execução e o estado final em arquivo texto.
-   - **Bateria Automatizada de Testes:** Suíte de 37 testes unitários e de integração validando todos os cenários.
+   - **Bateria Automatizada de Testes:** Suíte de 47 testes unitários e de integração validando todos os cenários.
 
 ### 2.2. Características Não Implementadas (Delimitação do Escopo)
 

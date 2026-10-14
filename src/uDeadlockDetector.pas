@@ -307,10 +307,14 @@ var
   i, startInStack, k: Integer;
   sb: String;
 begin
+  CycleNodes := nil;
   SetLength(CycleNodes, 0);
   CycleDescription := '';
   foundCycle := False;
   cycleStartNode := -1;
+  nodes := nil;
+  visitedState := nil;
+  pathStack := nil;
 
   nodes := GetUniqueNodes;
   if Length(nodes) < 2 then Exit(False);

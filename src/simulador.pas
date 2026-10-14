@@ -11,10 +11,12 @@ program simulador;
 
 uses
   SysUtils, Classes,
-  uTypes, uDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
+  uTypes, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
 
 var
   GDatabase: TDatabase;
+  GPostgresDB: TPostgresDatabase = nil;
+  GUsePostgres: Boolean = False;
   GLockManager: TLockManager;
   GWFG: TWaitForGraph;
   GScheduler: TStrict2PLScheduler;
@@ -78,7 +80,6 @@ begin
     end;
   end;
 
-  // Resumo Final
   TConsoleUI.RenderFinalSummary(GScheduler);
 
   WriteLn;
@@ -243,6 +244,54 @@ begin
   ReadLn;
 end;
 
+function GetCurrentDBBackendName: String;
+begin
+  if GUsePostgres and (GPostgresDB <> nil) and GPostgresDB.IsConnected then
+    Result := 'PostgreSQL (escalonador_sgbd)'
+  else
+    Result := 'Memória (RAM)';
+end;
+
+procedure ToggleDatabaseBackend;
+begin
+  TConsoleUI.ClearScreen;
+  TConsoleUI.PrintBanner;
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('  GERENCIAMENTO DO BANCO DE DADOS:'));
+  WriteLn;
+
+  if not GUsePostgres then
+  begin
+    WriteLn('  Conectando ao PostgreSQL local (banco: escalonador_sgbd, usuário: rafinha)...');
+    if GPostgresDB = nil then
+      GPostgresDB := TPostgresDatabase.Create('escalonador_sgbd', 'rafinha', '');
+
+    if GPostgresDB.IsConnected then
+    begin
+      GUsePostgres := True;
+      GScheduler.Database := GPostgresDB;
+      WriteLn;
+      WriteLn(TConsoleUI.Colorize('  [OK] Conexão com PostgreSQL estabelecida com sucesso!', acBrightGreen));
+      WriteLn(TConsoleUI.Colorize('       Tabelas ativas: simulador_dados, simulador_undo_log, simulador_historico_execucoes', acDim));
+    end
+    else
+    begin
+      WriteLn;
+      WriteLn(TConsoleUI.Colorize('  [ERRO] Não foi possível conectar ao PostgreSQL. Mantendo banco em Memória.', acBrightRed));
+    end;
+  end
+  else
+  begin
+    GUsePostgres := False;
+    GScheduler.Database := GDatabase;
+    WriteLn(TConsoleUI.Colorize('  [OK] Banco de dados alterado para Memória (RAM)!', acBrightCyan));
+  end;
+
+  WriteLn;
+  WriteLn(TConsoleUI.Bold('Pressione [Enter] para retornar ao menu principal...'));
+  ReadLn;
+end;
+
 procedure InteractiveLoop;
 var
   optStr: String;
@@ -252,7 +301,7 @@ var
 begin
   repeat
     TConsoleUI.ClearScreen;
-    TConsoleUI.PrintMainMenu(GStepByStep, GCriterion);
+    TConsoleUI.PrintMainMenu(GStepByStep, GCriterion, GetCurrentDBBackendName);
     ReadLn(optStr);
 
     if not TryStrToInt(Trim(optStr), opt) then
@@ -273,7 +322,8 @@ begin
         GStepByStep := not GStepByStep;
       end;
       5: HandleCriterionSelection;
-      6: RunTestsAndPause;
+      6: ToggleDatabaseBackend;
+      7: RunTestsAndPause;
       0:
       begin
         WriteLn;
@@ -304,6 +354,7 @@ begin
   WriteLn('                               4: Solicitante mais recente');
   WriteLn('                               5: Menor quantidade de locks detidos');
   WriteLn('  -o, --output <caminho>     Salva o relatório completo da simulação no arquivo informado');
+  WriteLn('  --postgres, --pg           Utiliza PostgreSQL como backend de banco de dados');
   WriteLn('  --no-color                 Desativa códigos de cores ANSI na saída');
   WriteLn('  --test                     Executa a bateria de testes automatizados');
   WriteLn('  --help                     Exibe esta mensagem de ajuda');
@@ -311,6 +362,7 @@ begin
   WriteLn('Exemplos:');
   WriteLn('  ./simulador');
   WriteLn('  ./simulador --scenario 4 --auto');
+  WriteLn('  ./simulador --scenario 4 --postgres --auto');
   WriteLn('  ./simulador -f exemplos/cenario4_deadlock_classico.txt -a -o resultado.txt');
   WriteLn('  ./simulador -h "r1(x) r2(y) w1(y) w2(x) c1 c2" --auto');
 end;
@@ -356,6 +408,18 @@ begin
       GStepByStep := False
     else if param = '--step' then
       GStepByStep := True
+    else if (param = '--postgres') or (param = '--pg') then
+    begin
+      if GPostgresDB = nil then
+        GPostgresDB := TPostgresDatabase.Create('escalonador_sgbd', 'rafinha', '');
+      if GPostgresDB.IsConnected then
+      begin
+        GUsePostgres := True;
+        GScheduler.Database := GPostgresDB;
+      end
+      else
+        WriteLn(TConsoleUI.Colorize('Aviso: Falha ao conectar ao PostgreSQL. Mantendo banco em Memória.', acYellow));
+    end
     else if param = '--test' then
     begin
       RunTestsAndPause;
@@ -447,6 +511,8 @@ begin
     GScheduler.Free;
     GWFG.Free;
     GLockManager.Free;
+    if GPostgresDB <> nil then
+      GPostgresDB.Free;
     GDatabase.Free;
   end;
 end.

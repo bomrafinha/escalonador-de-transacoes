@@ -199,7 +199,9 @@ var
   h, existingHolder: TLockHolder;
   i, conflictCount, otherHoldersCount: Integer;
 begin
+  ConflictingTxIds := nil;
   SetLength(ConflictingTxIds, 0);
+  if Op <> nil then ; // Parâmetro mantido para compatibilidade e auditoria futura
 
   existingHolder := FindHolder(TxId);
 
@@ -509,6 +511,7 @@ var
   i, count: Integer;
   res: TResourceLock;
 begin
+  ReleasedItems := nil;
   SetLength(ReleasedItems, 0);
   count := 0;
 
