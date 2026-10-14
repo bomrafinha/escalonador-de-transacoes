@@ -12,7 +12,7 @@ unit uDeadlockDetector;
 interface
 
 uses
-  SysUtils, Classes, Contnrs, uTypes;
+  SysUtils, Classes, Contnrs, uTypes, uLogger;
 
 type
   { Objeto que representa uma Aresta Direcionada no Grafo de Espera: FromTx -> ToTx }
@@ -151,6 +151,9 @@ procedure TWaitForGraph.AddEdge(FromTx, ToTx: Integer; const Item: String;
 var
   e: TWFGEdge;
 begin
+  if (FromTx <= 0) or (ToTx <= 0) then
+    raise EDeadlockException.CreateFmt('IDs de transação inválidos para aresta no WFG: T%d -> T%d', [FromTx, ToTx]);
+
   if FromTx = ToTx then Exit; // Evita auto-dependência
 
   e := FindEdge(FromTx, ToTx, Item);
@@ -160,6 +163,8 @@ begin
     e := TWFGEdge.Create(FromTx, ToTx, Item, ReqMode, HeldMode, FEdgeCounter);
     FEdges.Add(e);
     FLastRequesterTxId := FromTx;
+    LogDebug('WFG', Format('Aresta WFG criada: T%d -> T%d aguardando lock %s em "%s" (detido como %s).',
+      [FromTx, ToTx, LockModeToStr(ReqMode), Item, LockModeToStr(HeldMode)]));
   end
   else
   begin
@@ -368,6 +373,7 @@ begin
   sb := sb + Format(' -> T%d', [CycleNodes[0]]);
   CycleDescription := sb;
 
+  LogWarn('WFG', Format('DEADLOCK DETECTADO! Ciclo de dependência: %s (Nós: %d)', [CycleDescription, Length(CycleNodes)]));
   Result := True;
 end;
 
@@ -493,6 +499,9 @@ begin
       Exit(bestTx);
     end;
   end;
+
+  LogInfo('WFG', Format('Vítima escolhida para aborto: T%d | Critério: %s | Motivo: %s',
+    [bestTx, VictimCriterionToStr(Criterion), Explanation]));
 
   Result := bestTx;
 end;

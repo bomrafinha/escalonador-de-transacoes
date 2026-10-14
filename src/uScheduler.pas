@@ -12,7 +12,7 @@ unit uScheduler;
 interface
 
 uses
-  SysUtils, Classes, Contnrs, uTypes, uDatabase, uLockManager, uDeadlockDetector;
+  SysUtils, Classes, Contnrs, uTypes, uDatabase, uLockManager, uDeadlockDetector, uLogger;
 
 type
   { Objeto que representa uma Transação com suas propriedades e ciclo de vida }
@@ -376,6 +376,8 @@ begin
 
   // 3. Prepara a transação para ser reiniciada
   tx.ResetForRestart;
+  LogInfo('Scheduler', Format('Vítima T%d reinserida com sucesso ao final da HI. Reinício #%d.',
+    [TxId, tx.RestartCount]));
 end;
 
 procedure TStrict2PLScheduler.LogStep(Kind: TStepActionKind; PrimaryTx: Integer;
@@ -408,6 +410,10 @@ var
   i: Integer;
   tx: TTransaction;
 begin
+  if AHistory = nil then
+    raise ESimulatorException.Create('Objeto de história nulo fornecido para o escalonador.');
+
+  LogInfo('Scheduler', Format('Carregando história com %d operações para escalonamento Strict 2PL...', [AHistory.Count]));
   Reset;
   for i := 0 to AHistory.Count - 1 do
   begin
@@ -420,6 +426,8 @@ begin
     if AHistory[i].Item <> '' then
       FDatabase.EnsureVariable(AHistory[i].Item, 0);
   end;
+  LogInfo('Scheduler', Format('História carregada com sucesso: %d operações na fila HI, %d transações.',
+    [FHIQueue.Count, FTransactions.Count]));
 end;
 
 procedure TStrict2PLScheduler.Reset;
@@ -463,6 +471,7 @@ begin
 
   // Seleciona a vítima conforme o critério
   victimTx := FWFG.SelectVictim(cycleNodes, FVictimCriterion, @GetTxMetrics, explanation);
+  LogWarn('Scheduler', Format('DEADLOCK: Ciclo [%s]. Vítima selecionada: T%d (%s).', [cycleDesc, victimTx, explanation]));
 
   tx := FindTransaction(victimTx);
   if tx <> nil then

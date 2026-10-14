@@ -12,7 +12,7 @@ unit uUI;
 interface
 
 uses
-  SysUtils, Classes, uTypes, uScheduler;
+  SysUtils, Classes, uTypes, uScheduler, uLogger;
 
 type
   { Cores ANSI para Terminal }
@@ -387,46 +387,55 @@ var
   snap: TSchedulerSnapshot;
   i: Integer;
 begin
-  snap := Scheduler.GetSnapshot;
-  AssignFile(f, FilePath);
-  Rewrite(f);
   try
-    WriteLn(f, '=============================================================================');
-    WriteLn(f, '     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL');
-    WriteLn(f, '=============================================================================');
-    WriteLn(f, 'Data/Hora: ', DateTimeToStr(Now));
-    WriteLn(f, 'Critério de Vítima para Deadlock: ', VictimCriterionToStr(Scheduler.VictimCriterion));
-    WriteLn(f);
-    WriteLn(f, 'HISTÓRIA INICIAL (HI):');
-    WriteLn(f, '  ', Scheduler.GetOriginalHIString);
-    WriteLn(f);
-    WriteLn(f, 'HISTÓRIA FINAL DE EXECUÇÃO (HF):');
-    WriteLn(f, '  ', Scheduler.GetHFString(True));
-    WriteLn(f);
-    WriteLn(f, 'ESTATÍSTICAS:');
-    WriteLn(f, Format('  Total de Passos:        %d', [snap.StepCount]));
-    WriteLn(f, Format('  Operações na HF:        %d', [Scheduler.FinalHistory.Count]));
-    WriteLn(f, Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
-    WriteLn(f, Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
-    WriteLn(f);
-    WriteLn(f, 'ESTADO FINAL DO BANCO DE DADOS:');
-    WriteLn(f, '  ', snap.FormattedDatabase);
-    WriteLn(f);
-    WriteLn(f, 'TRANSAÇÕES:');
-    WriteLn(f, snap.TransactionsSummary);
-    WriteLn(f);
-    WriteLn(f, 'LOG DE PASSOS DETALHADOS:');
-    for i := 0 to High(Scheduler.LogEntries) do
-    begin
-      WriteLn(f, Format('[Passo %3d] %s', [Scheduler.LogEntries[i].StepNumber, Scheduler.LogEntries[i].Message]));
-      if Scheduler.LogEntries[i].Details <> '' then
-        WriteLn(f, Format('            Detalhe: %s', [Scheduler.LogEntries[i].Details]));
+    snap := Scheduler.GetSnapshot;
+    AssignFile(f, FilePath);
+    Rewrite(f);
+    try
+      WriteLn(f, '=============================================================================');
+      WriteLn(f, '     RELATÓRIO DE SIMULAÇÃO - ESCALONADOR DE TRANSAÇÕES STRICT 2PL');
+      WriteLn(f, '=============================================================================');
+      WriteLn(f, 'Data/Hora: ', DateTimeToStr(Now));
+      WriteLn(f, 'Critério de Vítima para Deadlock: ', VictimCriterionToStr(Scheduler.VictimCriterion));
+      WriteLn(f);
+      WriteLn(f, 'HISTÓRIA INICIAL (HI):');
+      WriteLn(f, '  ', Scheduler.GetOriginalHIString);
+      WriteLn(f);
+      WriteLn(f, 'HISTÓRIA FINAL DE EXECUÇÃO (HF):');
+      WriteLn(f, '  ', Scheduler.GetHFString(True));
+      WriteLn(f);
+      WriteLn(f, 'ESTATÍSTICAS:');
+      WriteLn(f, Format('  Total de Passos:        %d', [snap.StepCount]));
+      WriteLn(f, Format('  Operações na HF:        %d', [Scheduler.FinalHistory.Count]));
+      WriteLn(f, Format('  Deadlocks Tratados:     %d', [snap.DeadlocksResolved]));
+      WriteLn(f, Format('  Rollbacks Executados:   %d', [snap.TotalRollbacks]));
+      WriteLn(f);
+      WriteLn(f, 'ESTADO FINAL DO BANCO DE DADOS:');
+      WriteLn(f, '  ', snap.FormattedDatabase);
+      WriteLn(f);
+      WriteLn(f, 'TRANSAÇÕES:');
+      WriteLn(f, snap.TransactionsSummary);
+      WriteLn(f);
+      WriteLn(f, 'LOG DE PASSOS DETALHADOS:');
+      for i := 0 to High(Scheduler.LogEntries) do
+      begin
+        WriteLn(f, Format('[Passo %3d] %s', [Scheduler.LogEntries[i].StepNumber, Scheduler.LogEntries[i].Message]));
+        if Scheduler.LogEntries[i].Details <> '' then
+          WriteLn(f, Format('            Detalhe: %s', [Scheduler.LogEntries[i].Details]));
+      end;
+      WriteLn(f);
+      WriteLn(f, '=============================================================================');
+      WriteLn(f, 'Fim do Relatório.');
+    finally
+      CloseFile(f);
     end;
-    WriteLn(f);
-    WriteLn(f, '=============================================================================');
-    WriteLn(f, 'Fim do Relatório.');
-  finally
-    CloseFile(f);
+    LogInfo('UI', Format('Relatório de simulação gravado com sucesso em "%s".', [FilePath]));
+  except
+    on E: Exception do
+    begin
+      LogError('UI', Format('Falha ao salvar relatório em "%s": %s', [FilePath, E.Message]));
+      WriteLn(ErrOutput, Colorize(Format('Erro ao salvar relatório em "%s": %s', [FilePath, E.Message]), acRed));
+    end;
   end;
 end;
 

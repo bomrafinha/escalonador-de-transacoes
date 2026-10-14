@@ -11,7 +11,7 @@ program test_suite;
 
 uses
   SysUtils, Classes,
-  uTypes, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler;
+  uTypes, uLogger, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler;
 
 var
   TotalTests: Integer = 0;
@@ -358,6 +358,118 @@ begin
   end;
 end;
 
+procedure TestExceptionsAndLogging;
+var
+  caughtLockEx: Boolean;
+  caughtDbEx: Boolean;
+  caughtWfgEx: Boolean;
+  lm: TLockManager;
+  db: TDatabase;
+  wfg: TWaitForGraph;
+  conflictTxIds: TIntegerDynArray;
+  conflictModes: array[0..7] of TLockMode;
+  logContent: String;
+  tf: TextFile;
+  line: String;
+begin
+  WriteLn(sLineBreak + '--- Teste 10: Hierarquia de Exceções e Subsistema de Logs ---');
+
+  // 1. ELockException em transação ou item inválido
+  caughtLockEx := False;
+  lm := TLockManager.Create;
+  try
+    try
+      lm.RequestLock(0, 'x', lmShared, nil, conflictTxIds, conflictModes);
+    except
+      on E: ELockException do
+        caughtLockEx := True;
+    end;
+    AssertTrue(caughtLockEx, 'ELockException disparada para TxId inválido (<= 0)');
+
+    caughtLockEx := False;
+    try
+      lm.RequestLock(1, '', lmExclusive, nil, conflictTxIds, conflictModes);
+    except
+      on E: ELockException do
+        caughtLockEx := True;
+    end;
+    AssertTrue(caughtLockEx, 'ELockException disparada para nome de variável vazio');
+  finally
+    lm.Free;
+  end;
+
+  // 2. EDatabaseException em parâmetros inválidos
+  caughtDbEx := False;
+  db := TDatabase.Create;
+  try
+    try
+      db.Write(0, 'x', 10);
+    except
+      on E: EDatabaseException do
+        caughtDbEx := True;
+    end;
+    AssertTrue(caughtDbEx, 'EDatabaseException disparada para TxId inválido na escrita');
+
+    caughtDbEx := False;
+    try
+      db.Write(1, '', 10);
+    except
+      on E: EDatabaseException do
+        caughtDbEx := True;
+    end;
+    AssertTrue(caughtDbEx, 'EDatabaseException disparada para item vazio na escrita');
+  finally
+    db.Free;
+  end;
+
+  // 3. EDeadlockException no grafo de espera
+  caughtWfgEx := False;
+  wfg := TWaitForGraph.Create;
+  try
+    try
+      wfg.AddEdge(0, 1, 'x', lmExclusive, lmShared);
+    except
+      on E: EDeadlockException do
+        caughtWfgEx := True;
+    end;
+    AssertTrue(caughtWfgEx, 'EDeadlockException disparada para aresta com TxId inválido');
+  finally
+    wfg.Free;
+  end;
+
+  // 4. Subsistema de Logging (uLogger)
+  GLogger.LogFilePath := 'bin/test_audit.log';
+  GLogger.ClearLogFile;
+  LogInfo('TestModule', 'Verificação do subsistema de auditoria NASA');
+  LogError('TestModule', 'Mensagem de erro de teste');
+
+  AssertTrue(FileExists('bin/test_audit.log'), 'Logger: Arquivo de log criado e gravado');
+  logContent := '';
+  if FileExists('bin/test_audit.log') then
+  begin
+    AssignFile(tf, 'bin/test_audit.log');
+    {$I-}
+    Reset(tf);
+    {$I+}
+    if IOResult = 0 then
+    begin
+      while not Eof(tf) do
+      begin
+        ReadLn(tf, line);
+        logContent := logContent + line + ' ';
+      end;
+      CloseFile(tf);
+    end;
+  end;
+  AssertTrue(Pos('Verificação do subsistema de auditoria NASA', logContent) > 0,
+    'Logger: Mensagem INFO persistida com sucesso com timestamp e tag');
+  AssertTrue(Pos('Mensagem de erro de teste', logContent) > 0,
+    'Logger: Mensagem ERROR persistida com sucesso');
+
+  // Restaura logfile padrão
+  GLogger.LogFilePath := 'simulador.log';
+end;
+
 begin
   WriteLn('=============================================================================');
   WriteLn('  BATERIA DE TESTES AUTOMATIZADOS - ESCALONADOR 2PL STRICT (SGBD)');
@@ -373,6 +485,7 @@ begin
   TestDeadlockCycle3Tx;
   TestDatabaseRollback;
   TestPostgresIntegration;
+  TestExceptionsAndLogging;
 
   WriteLn(sLineBreak + '=============================================================================');
   WriteLn(Format('  RESULTADO: %d/%d testes passaram (%d falhas)',

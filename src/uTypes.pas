@@ -46,6 +46,44 @@ type
   TStringDynArray = array of String;
 
   { ========================================================================= }
+  { HIERARQUIA ORIENTADA A OBJETOS: EXCEÇÕES DO SIMULADOR                     }
+  { ========================================================================= }
+
+  { Classe Base de Exceção do Simulador }
+  ESimulatorException = class(Exception);
+
+  { Exceção de Análise Sintática / Parser de Histórias }
+  EParserException = class(ESimulatorException)
+  private
+    FToken: String;
+    FPosition: Integer;
+  public
+    constructor CreateWithToken(const AMsg, AToken: String; APos: Integer);
+    property Token: String read FToken;
+    property Position: Integer read FPosition;
+  end;
+
+  { Exceções de Gerenciamento de Bloqueios (Lock Manager) }
+  ELockException = class(ESimulatorException);
+
+  { Exceção de Detecção e Resolução de Deadlock }
+  EDeadlockException = class(ESimulatorException)
+  private
+    FCycleDescription: String;
+    FVictimTxId: Integer;
+  public
+    constructor CreateWithCycle(const AMsg, ACycleDesc: String; AVictimId: Integer);
+    property CycleDescription: String read FCycleDescription;
+    property VictimTxId: Integer read FVictimTxId;
+  end;
+
+  { Exceções de Banco de Dados e Persistência }
+  EDatabaseException = class(ESimulatorException);
+
+  { Exceções de Estado e Execução de Transações }
+  ETransactionException = class(ESimulatorException);
+
+  { ========================================================================= }
   { HIERARQUIA ORIENTADA A OBJETOS: OPERAÇÕES (Polimorfismo e Herança)        }
   { ========================================================================= }
 
@@ -185,6 +223,24 @@ function VictimCriterionDescription(Crit: TVictimCriterion): String;
 implementation
 
 {$WARN 5024 OFF} // Desativa hints de parâmetros intencionalmente não utilizados em métodos polimórficos de TOperation
+
+{ EParserException }
+
+constructor EParserException.CreateWithToken(const AMsg, AToken: String; APos: Integer);
+begin
+  inherited Create(AMsg);
+  FToken := AToken;
+  FPosition := APos;
+end;
+
+{ EDeadlockException }
+
+constructor EDeadlockException.CreateWithCycle(const AMsg, ACycleDesc: String; AVictimId: Integer);
+begin
+  inherited Create(AMsg);
+  FCycleDescription := ACycleDesc;
+  FVictimTxId := AVictimId;
+end;
 
 { TOperation }
 

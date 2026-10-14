@@ -59,7 +59,13 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
    - **Parser Flexível:** Aceita notação tradicional (`r1(x) w1(x) c1`), colchetes (`r1[x]; c1`), parâmetros funcionais (`r(1, x); c(1)`), espaços, tabulações e quebras de linha.
    - **Carregamento de Arquivos:** Permite carregar arquivos de texto externos com histórias.
    - **Exportação de Relatórios:** Salva o log completo de execução e o estado final em arquivo texto.
-   - **Bateria Automatizada de Testes:** Suíte de 47 testes unitários e de integração validando todos os cenários.
+   - **Bateria Automatizada de Testes:** Suíte de 55 testes unitários e de integração validando todos os cenários sem qualquer falha.
+
+7. **Tratamento Robusto de Exceções e Subsistema de Auditoria/Logs ("Nível NASA"):**
+   - **Hierarquia de Exceções Tipadas em Orientação a Objetos:** Classes derivadas de `ESimulatorException` especializadas para cada camada arquitetural: `EParserException`, `ELockException`, `EDeadlockException`, `EDatabaseException` e `ETransactionException`.
+   - **Programação Defensiva:** Validações de pré-condições em todas as operações de banco, locks e transições de estado, impedindo qualquer estado inconsistente.
+   - **Subsistema de Logging Autônomo e Imediato (`uLogger.pas`):** Suporte a níveis de criticidade (`DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`), formatação com timestamps de precisão em milissegundos (`yyyy-mm-dd hh:nn:ss.zzz`), identificação de componentes de origem (`[LockManager]`, `[WFG]`, `[Scheduler]`, `[Database]`, `[Parser]`), *flush* contínuo em disco (`simulador.log`) e saída opcional no console.
+   - **Zero Vazamentos de Memória (*Zero Memory Leaks*):** Verificado e validado com o utilitário `heaptrc` do Free Pascal (`0 unfreed memory blocks`).
 
 ### 2.2. Características Não Implementadas (Delimitação do Escopo)
 

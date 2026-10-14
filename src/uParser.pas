@@ -12,7 +12,7 @@ unit uParser;
 interface
 
 uses
-  SysUtils, Classes, uTypes;
+  SysUtils, Classes, uTypes, uLogger;
 
 type
   { Resultado do parsing de uma História Inicial }
@@ -297,6 +297,7 @@ begin
         Result.ErrorMessage := Format('Erro no elemento %d ("%s"): %s', [i + 1, tokens[i], err]);
         Result.ErrorPosition := i + 1;
         Result.History.Clear;
+        LogWarn('Parser', Result.ErrorMessage);
         Exit;
       end;
 
@@ -340,6 +341,8 @@ begin
     end;
 
     Result.Success := True;
+    LogInfo('Parser', Format('História processada com sucesso: %d operações, %d transações, %d variáveis.',
+      [Result.History.Count, Length(Result.DistinctTxIds), Length(Result.DistinctVariables)]));
   finally
     tokens.Free;
   end;
@@ -358,12 +361,27 @@ begin
     Result.History := THistory.Create(True);
     Result.ErrorMessage := Format('Arquivo não encontrado: "%s"', [FilePath]);
     Result.ErrorPosition := 0;
+    LogError('Parser', Result.ErrorMessage);
     Exit;
   end;
 
   lines := TStringList.Create;
   try
-    lines.LoadFromFile(FilePath);
+    try
+      lines.LoadFromFile(FilePath);
+      LogInfo('Parser', Format('Carregando história do arquivo "%s" (%d linhas)...', [FilePath, lines.Count]));
+    except
+      on E: Exception do
+      begin
+        LogError('Parser', Format('Erro ao carregar arquivo "%s": %s', [FilePath, E.Message]));
+        Result.Success := False;
+        Result.History := THistory.Create(True);
+        Result.ErrorMessage := Format('Falha de leitura no arquivo "%s": %s', [FilePath, E.Message]);
+        Result.ErrorPosition := 0;
+        Exit;
+      end;
+    end;
+
     allContent := '';
     for i := 0 to lines.Count - 1 do
     begin

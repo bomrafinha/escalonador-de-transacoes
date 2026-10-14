@@ -12,7 +12,7 @@ unit uDatabase;
 interface
 
 uses
-  SysUtils, Classes, Contnrs, uTypes;
+  SysUtils, Classes, Contnrs, uTypes, uLogger;
 
 type
   { Objeto que representa uma Variável/Item de Dado no Banco de Dados }
@@ -205,6 +205,11 @@ var
   v: TDatabaseVariable;
   oldVal: Integer;
 begin
+  if TxId <= 0 then
+    raise EDatabaseException.Create(Format('ID de transação inválido (%d) para operação de escrita no banco.', [TxId]));
+  if Trim(AName) = '' then
+    raise EDatabaseException.Create('Nome de variável inválido (string vazia) para operação de escrita.');
+
   v := EnsureVariable(AName, 0);
   oldVal := v.CurrentValue;
 
@@ -214,6 +219,8 @@ begin
   // Aplica a alteração
   v.Write(TxId, ANewValue);
   Result := ANewValue;
+
+  LogDebug('Database', Format('T%d escreveu %d em "%s" (valor anterior: %d).', [TxId, ANewValue, v.Name, oldVal]));
 end;
 
 function TDatabase.WriteAuto(TxId: Integer; const AName: String): Integer;
@@ -228,16 +235,21 @@ end;
 
 procedure TDatabase.Commit(TxId: Integer);
 var
-  i: Integer;
+  i, removedCount: Integer;
   entry: TUndoEntry;
 begin
+  removedCount := 0;
   // Ao comitar, as alterações são consolidadas e o Undo Log de TxId é descartado
   for i := FUndoLog.Count - 1 downto 0 do
   begin
     entry := TUndoEntry(FUndoLog[i]);
     if entry.TxId = TxId then
+    begin
       FUndoLog.Delete(i);
+      Inc(removedCount);
+    end;
   end;
+  LogInfo('Database', Format('Commit T%d no BD em memória: descartando %d entradas do Undo Log.', [TxId, removedCount]));
 end;
 
 procedure TDatabase.Rollback(TxId: Integer; out RolledBackVars: TStringDynArray);
@@ -248,6 +260,8 @@ var
 begin
   RolledBackVars := nil;
   SetLength(RolledBackVars, 0);
+
+  LogWarn('Database', Format('Iniciando ROLLBACK de T%d no BD em memória...', [TxId]));
 
   // Percorre o Undo Log em ordem inversa (LIFO) para restaurar os valores anteriores
   for i := FUndoLog.Count - 1 downto 0 do
@@ -268,6 +282,8 @@ begin
       FUndoLog.Delete(i);
     end;
   end;
+
+  LogInfo('Database', Format('ROLLBACK de T%d finalizado: %d alterações desfeitas.', [TxId, Length(RolledBackVars)]));
 end;
 
 function TDatabase.GetValue(const AName: String): Integer;

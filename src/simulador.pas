@@ -1,9 +1,9 @@
 {=============================================================================
-  Programa Principal: simulador
+  Programa Principal (Lazarus Project): escalonador.lpr
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Ponto de entrada do simulador em arquitetura Orientada a Objetos.
-             Suporta execução interativa via terminal com cores ANSI e
-             execução em lote via linha de comando (compatível com Lazarus).
+  Descrição: Ponto de entrada compatível com Lazarus IDE e Free Pascal.
+             Suporta execução interativa via console com cores ANSI e
+             execução em lote via linha de comando para testes.
 =============================================================================}
 program simulador;
 
@@ -11,7 +11,7 @@ program simulador;
 
 uses
   SysUtils, Classes,
-  uTypes, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
+  uTypes, uLogger, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler, uUI;
 
 var
   GDatabase: TDatabase;
@@ -25,83 +25,102 @@ var
   GCriterion: TVictimCriterion = vcFewestOpsInHF;
   GAutoAdvance: Boolean = False;
 
-procedure RunSimulation(const InputHistoryText: String; const SourceDescription: String);
+procedure RunSimulation(const InputHistoryText: String; const SourceDescription: String; InteractivePrompt: Boolean = True);
 var
   parseRes: TParseResult;
   navCh: Char;
   saveResp, outPath: String;
 begin
-  parseRes := THistoryParser.ParseHistory(InputHistoryText);
-  if not parseRes.Success then
-  begin
-    WriteLn;
-    WriteLn(TConsoleUI.Colorize(Format('ERRO DE SINTAXE NA ENTRADA: %s', [parseRes.ErrorMessage]), acBrightRed));
-    WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
-    ReadLn;
-    Exit;
-  end;
-
   try
-    GScheduler.VictimCriterion := GCriterion;
-    GScheduler.LoadHistory(parseRes.History);
-  finally
-    parseRes.History.Free;
-  end;
-
-  TConsoleUI.ClearScreen;
-  TConsoleUI.PrintBanner;
-  WriteLn;
-  WriteLn(TConsoleUI.Bold(Format('  Iniciando Simulação: %s', [SourceDescription])));
-  WriteLn('  HI Original: ', TConsoleUI.Colorize(GScheduler.GetOriginalHIString, acBrightYellow));
-  WriteLn('  Critério de Vítima: ', TConsoleUI.Colorize(VictimCriterionToStr(GCriterion), acBrightCyan));
-  WriteLn;
-  TConsoleUI.PrintLine(78, '=');
-
-  GAutoAdvance := not GStepByStep;
-
-  while not GScheduler.IsFinished do
-  begin
-    if not GScheduler.StepForward then
-      Break;
-
-    TConsoleUI.RenderStep(GScheduler.LogEntries[High(GScheduler.LogEntries)], GScheduler.GetSnapshot);
-
-    if not GAutoAdvance then
+    LogInfo('App', Format('Iniciando simulação: %s', [SourceDescription]));
+    parseRes := THistoryParser.ParseHistory(InputHistoryText);
+    if not parseRes.Success then
     begin
-      navCh := TConsoleUI.PromptStepNavigation;
-      if navCh = 'C' then
-        GAutoAdvance := True
-      else if navCh = 'Q' then
-      begin
-        WriteLn;
-        WriteLn(TConsoleUI.Colorize('Simulação interrompida pelo usuário.', acYellow));
+      WriteLn;
+      WriteLn(TConsoleUI.Colorize(Format('ERRO DE SINTAXE NA ENTRADA: %s', [parseRes.ErrorMessage]), acBrightRed));
+      LogError('App', Format('Erro de sintaxe na entrada: %s', [parseRes.ErrorMessage]));
+      WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+      ReadLn;
+      Exit;
+    end;
+
+    try
+      GScheduler.VictimCriterion := GCriterion;
+      GScheduler.LoadHistory(parseRes.History);
+    finally
+      parseRes.History.Free;
+    end;
+
+    TConsoleUI.ClearScreen;
+    TConsoleUI.PrintBanner;
+    WriteLn;
+    WriteLn(TConsoleUI.Bold(Format('  Iniciando Simulação: %s', [SourceDescription])));
+    WriteLn('  HI Original: ', TConsoleUI.Colorize(GScheduler.GetOriginalHIString, acBrightYellow));
+    WriteLn('  Critério de Vítima: ', TConsoleUI.Colorize(VictimCriterionToStr(GCriterion), acBrightCyan));
+    WriteLn;
+    TConsoleUI.PrintLine(78, '=');
+
+    GAutoAdvance := not GStepByStep;
+
+    while not GScheduler.IsFinished do
+    begin
+      if not GScheduler.StepForward then
         Break;
+
+      TConsoleUI.RenderStep(GScheduler.LogEntries[High(GScheduler.LogEntries)], GScheduler.GetSnapshot);
+
+      if not GAutoAdvance then
+      begin
+        navCh := TConsoleUI.PromptStepNavigation;
+        if navCh = 'C' then
+          GAutoAdvance := True
+        else if navCh = 'Q' then
+        begin
+          WriteLn;
+          WriteLn(TConsoleUI.Colorize('Simulação interrompida pelo usuário.', acYellow));
+          LogWarn('App', 'Simulação interrompida pelo usuário.');
+          Break;
+        end;
       end;
     end;
+
+    TConsoleUI.RenderFinalSummary(GScheduler);
+    LogInfo('App', Format('Simulação concluída: %d passos executados, %d deadlocks tratados.',
+      [Length(GScheduler.LogEntries), GScheduler.DeadlocksResolved]));
+
+    if InteractivePrompt then
+    begin
+      WriteLn;
+      Write(TConsoleUI.Bold('Deseja salvar o relatório completo em arquivo? [s/N]: '));
+      ReadLn(saveResp);
+      saveResp := UpperCase(Trim(saveResp));
+      if (saveResp = 'S') or (saveResp = 'SIM') or (saveResp = 'Y') then
+      begin
+        Write(TConsoleUI.Bold('Informe o nome do arquivo [relatorio_execucao.txt]: '));
+        ReadLn(outPath);
+        if Trim(outPath) = '' then
+          outPath := 'relatorio_execucao.txt';
+        TConsoleUI.SaveReportToFile(outPath, GScheduler);
+        WriteLn(TConsoleUI.Colorize(Format('Relatório salvo com sucesso em "%s"!', [outPath]), acBrightGreen));
+      end;
+
+      WriteLn;
+      WriteLn(TConsoleUI.Bold('Pressione [Enter] para retornar ao menu principal...'));
+      ReadLn;
+    end;
+  except
+    on E: Exception do
+    begin
+      LogError('App', Format('Erro durante execução da simulação: %s', [E.Message]));
+      WriteLn;
+      WriteLn(TConsoleUI.Colorize(Format('ERRO NA SIMULAÇÃO: %s', [E.Message]), acBrightRed));
+      WriteLn(TConsoleUI.Bold('Pressione [Enter] para continuar...'));
+      ReadLn;
+    end;
   end;
-
-  TConsoleUI.RenderFinalSummary(GScheduler);
-
-  WriteLn;
-  Write(TConsoleUI.Bold('Deseja salvar o relatório completo em arquivo? [s/N]: '));
-  ReadLn(saveResp);
-  saveResp := UpperCase(Trim(saveResp));
-  if (saveResp = 'S') or (saveResp = 'SIM') or (saveResp = 'Y') then
-  begin
-    Write(TConsoleUI.Bold('Informe o nome do arquivo [relatorio_execucao.txt]: '));
-    ReadLn(outPath);
-    if Trim(outPath) = '' then
-      outPath := 'relatorio_execucao.txt';
-    TConsoleUI.SaveReportToFile(outPath, GScheduler);
-    WriteLn(TConsoleUI.Colorize(Format('Relatório salvo com sucesso em "%s"!', [outPath]), acBrightGreen));
-  end;
-
-  WriteLn;
-  WriteLn(TConsoleUI.Bold('Pressione [Enter] para retornar ao menu principal...'));
-  ReadLn;
 end;
 
-procedure ExecuteScenario(ScenarioNum: Integer);
+procedure ExecuteScenario(ScenarioNum: Integer; InteractivePrompt: Boolean = True);
 var
   hiStr, desc: String;
 begin
@@ -140,7 +159,7 @@ begin
     Exit;
   end;
 
-  RunSimulation(hiStr, desc);
+  RunSimulation(hiStr, desc, InteractivePrompt);
 end;
 
 procedure HandleManualInput;
@@ -339,7 +358,7 @@ end;
 
 procedure PrintUsageHelp;
 begin
-  WriteLn('Uso: simulador [OPÇÕES]');
+  WriteLn('Uso: escalonador [OPÇÕES]');
   WriteLn;
   WriteLn('Opções:');
   WriteLn('  -f, --file <caminho>       Carrega e executa uma História Inicial a partir de arquivo texto');
@@ -356,15 +375,18 @@ begin
   WriteLn('  -o, --output <caminho>     Salva o relatório completo da simulação no arquivo informado');
   WriteLn('  --postgres, --pg           Utiliza PostgreSQL como backend de banco de dados');
   WriteLn('  --no-color                 Desativa códigos de cores ANSI na saída');
+  WriteLn('  -v, --verbose              Habilita logs detalhados em nível DEBUG');
+  WriteLn('  --log-file <caminho>       Define o arquivo de log (padrão: simulador.log)');
+  WriteLn('  --log-console              Exibe mensagens de log também no console');
   WriteLn('  --test                     Executa a bateria de testes automatizados');
   WriteLn('  --help                     Exibe esta mensagem de ajuda');
   WriteLn;
   WriteLn('Exemplos:');
-  WriteLn('  ./simulador');
-  WriteLn('  ./simulador --scenario 4 --auto');
-  WriteLn('  ./simulador --scenario 4 --postgres --auto');
-  WriteLn('  ./simulador -f exemplos/cenario4_deadlock_classico.txt -a -o resultado.txt');
-  WriteLn('  ./simulador -h "r1(x) r2(y) w1(y) w2(x) c1 c2" --auto');
+  WriteLn('  ./escalonador');
+  WriteLn('  ./escalonador --scenario 4 --auto');
+  WriteLn('  ./escalonador --scenario 4 --postgres --auto');
+  WriteLn('  ./escalonador -f exemplos/cenario4_deadlock_classico.txt -a -o resultado.txt');
+  WriteLn('  ./escalonador -h "r1(x) r2(y) w1(y) w2(x) c1 c2" --auto');
 end;
 
 procedure ParseCommandLineAndRun;
@@ -404,6 +426,16 @@ begin
     end
     else if param = '--no-color' then
       TConsoleUI.UseColors := False
+    else if (param = '-v') or (param = '--verbose') then
+      GLogger.MinLevel := llDebug
+    else if param = '--log-console' then
+      GLogger.LogToConsole := True
+    else if param = '--log-file' then
+    begin
+      Inc(i);
+      if i <= pCount then
+        GLogger.LogFilePath := ParamStr(i);
+    end
     else if (param = '-a') or (param = '--auto') then
       GStepByStep := False
     else if param = '--step' then
@@ -477,7 +509,7 @@ begin
       if parseRes.Success then
       begin
         try
-          RunSimulation(parseRes.History.ToString, nextParam);
+          RunSimulation(parseRes.History.ToString, nextParam, False);
         finally
           parseRes.History.Free;
         end;
@@ -486,9 +518,9 @@ begin
         WriteLn(TConsoleUI.Colorize('Erro ao ler arquivo: ' + parseRes.ErrorMessage, acBrightRed));
     end
     else if scenarioToRun > 0 then
-      ExecuteScenario(scenarioToRun)
+      ExecuteScenario(scenarioToRun, False)
     else if historyToRun <> '' then
-      RunSimulation(historyToRun, 'História informada via linha de comando');
+      RunSimulation(historyToRun, 'História informada via linha de comando', False);
 
     if outputReportPath <> '' then
     begin
@@ -501,18 +533,27 @@ begin
 end;
 
 begin
-  GDatabase := TDatabase.Create;
-  GLockManager := TLockManager.Create;
-  GWFG := TWaitForGraph.Create;
-  GScheduler := TStrict2PLScheduler.Create(GDatabase, GLockManager, GWFG);
   try
-    ParseCommandLineAndRun;
-  finally
-    GScheduler.Free;
-    GWFG.Free;
-    GLockManager.Free;
-    if GPostgresDB <> nil then
-      GPostgresDB.Free;
-    GDatabase.Free;
+    GDatabase := TDatabase.Create;
+    GLockManager := TLockManager.Create;
+    GWFG := TWaitForGraph.Create;
+    GScheduler := TStrict2PLScheduler.Create(GDatabase, GLockManager, GWFG);
+    try
+      ParseCommandLineAndRun;
+    finally
+      GScheduler.Free;
+      GWFG.Free;
+      GLockManager.Free;
+      if GPostgresDB <> nil then
+        GPostgresDB.Free;
+      GDatabase.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      LogFatal('Main', Format('Exceção fatal não tratada na execução principal: %s: %s', [E.ClassName, E.Message]));
+      WriteLn(TConsoleUI.Colorize(Format('ERRO FATAL: [%s] %s', [E.ClassName, E.Message]), acBrightRed));
+      ExitCode := 1;
+    end;
   end;
 end.

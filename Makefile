@@ -16,6 +16,7 @@ TEST_TARGET = $(BIN_DIR)/test_suite
 LAZARUS_TARGET = $(BIN_DIR)/escalonador
 
 SRCS = $(SRC_DIR)/uTypes.pas \
+       $(SRC_DIR)/uLogger.pas \
        $(SRC_DIR)/uDatabase.pas \
        $(SRC_DIR)/udmDatabase.pas \
        $(SRC_DIR)/uPostgresDatabase.pas \

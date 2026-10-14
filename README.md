@@ -86,7 +86,8 @@ escalonador-de-transacoes/
 ├── RELATORIO.md                      # Relatório técnico completo para envio no AVA
 ├── DESCRICAO_DO_TRABALHO.md          # Enunciado original completo da proposta do professor
 ├── src/                              # Código-fonte em Object Pascal
-│   ├── uTypes.pas                    # Tipos, registros, operações polimórficas e utilitários
+│   ├── uTypes.pas                    # Tipos, hierarquia de exceções, operações polimórficas
+│   ├── uLogger.pas                   # Subsistema de logs NASA-grade com timestamps e níveis
 │   ├── uDatabase.pas                 # Simulação do BD em memória e Undo Log de rollback
 │   ├── udmDatabase.pas               # DataModule Lazarus (TDataModule) para persistência
 │   ├── udmDatabase.lfm               # Metadados do formulário/DataModule para o Lazarus IDE
@@ -98,7 +99,7 @@ escalonador-de-transacoes/
 │   ├── uUI.pas                       # Interface rica no console (ANSI, tabelas, relatórios)
 │   └── simulador.pas                 # Ponto de entrada (CLI e menu interativo)
 ├── tests/
-│   └── test_suite.pas                # Bateria com 47 testes automatizados
+│   └── test_suite.pas                # Bateria com 55 testes automatizados (0 falhas)
 └── exemplos/
     ├── cenario1_sem_conflito.txt     # Execução serial sem atrasos
     ├── cenario2_delay_commit.txt     # Conflito X vs S e liberação no commit
@@ -150,7 +151,7 @@ make run
 
 ## 🧪 Bateria de Testes Automatizados
 
-Para rodar todos os 47 testes automatizados com validação instantânea:
+Para rodar todos os 55 testes automatizados com validação instantânea:
 ```bash
 make test
 # Ou:
@@ -158,13 +159,25 @@ make test
 ```
 
 Todos os testes validam:
-- Formatos do parser;
+- Formatos flexíveis do parser;
 - Concessão de leituras concorrentes;
 - Retenção estrita até o commit e desbloqueio em cascata;
-- Upgrades de lock;
+- Upgrades de lock ($S \rightarrow X$);
 - Resolução de deadlock 2x2 e ciclo de 3 transações;
 - Rollback fiel no banco de dados e restauração da HF;
-- Conexão, persistência, rollback e auditoria no PostgreSQL real.
+- Conexão, persistência, rollback e auditoria no PostgreSQL real;
+- Hierarquia de exceções personalizadas (`ELockException`, `EDatabaseException`, `EDeadlockException`);
+- Subsistema de logs em arquivo com timestamps e níveis de severidade.
+
+---
+
+## 🛡️ Tratamento de Exceções e Subsistema de Logs
+
+O simulador adota robustez industrial ("nível NASA"):
+- **Hierarquia de Exceções OO:** Herdeiras de `ESimulatorException` (`EParserException`, `ELockException`, `EDeadlockException`, `EDatabaseException`, `ETransactionException`).
+- **Validação Defensiva:** Checagem rigorosa de nomes de itens, IDs de transação e estados inconsistentes.
+- **Subsistema de Logs (`uLogger.pas`):** Múltiplos níveis (`DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`), timestamps com milissegundos, gravação imediata (`flush`), tags de componentes e formatação estruturada de exceções.
+- **Zero Memory Leaks:** Gerenciamento com `heaptrc` atestando 0 blocos não liberados.
 
 ---
 
@@ -175,6 +188,9 @@ O executável `./bin/simulador` pode ser executado diretamente por scripts de co
 ```bash
 # Executar um cenário pré-definido em modo automático contínuo:
 ./bin/simulador --scenario 4 --auto
+
+# Executar com logs detalhados (DEBUG) e arquivo de log personalizado:
+./bin/simulador -s 4 --auto --verbose --log-file simulador.log --log-console
 
 # Executar com backend do PostgreSQL real:
 ./bin/simulador --scenario 4 --postgres --auto
@@ -188,7 +204,7 @@ O executável `./bin/simulador` pode ser executado diretamente por scripts de co
 # Escolher o critério de seleção de vítima (1 a 5):
 ./bin/simulador -s 4 -a -c 2
 
-# Desativar cores ANSI (ideal para redirecionamento):
+# Desativar cores ANSI (ideal para pipes e logs limpos):
 ./bin/simulador -s 4 -a --no-color
 ```
 

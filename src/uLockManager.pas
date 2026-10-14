@@ -12,7 +12,7 @@ unit uLockManager;
 interface
 
 uses
-  SysUtils, Classes, Contnrs, uTypes;
+  SysUtils, Classes, Contnrs, uTypes, uLogger;
 
 type
   { Resultado de uma requisição de bloqueio }
@@ -502,8 +502,25 @@ function TLockManager.RequestLock(TxId: Integer; const Item: String; RequestedMo
 var
   res: TResourceLock;
 begin
+  if TxId <= 0 then
+    raise ELockException.CreateFmt('ID de transação inválido (%d) para requisição de bloqueio.', [TxId]);
+  if Trim(Item) = '' then
+    raise ELockException.Create('Nome de recurso/variável inválido (string vazia) para requisição de bloqueio.');
+
   res := EnsureResource(Item);
   Result := res.RequestLock(TxId, RequestedMode, Op, ConflictingTxIds, ConflictingHeldModes);
+
+  case Result of
+    lrrGranted:
+      LogDebug('LockManager', Format('Lock %s CONCEDIDO para T%d em "%s".', [LockModeToStr(RequestedMode), TxId, Item]));
+    lrrAlreadyHeld:
+      LogDebug('LockManager', Format('Lock %s já detido por T%d em "%s".', [LockModeToStr(RequestedMode), TxId, Item]));
+    lrrUpgraded:
+      LogInfo('LockManager', Format('UPGRADE de Lock S->X concedido para T%d em "%s".', [TxId, Item]));
+    lrrDeniedConflict:
+      LogWarn('LockManager', Format('CONFLITO: Lock %s negado para T%d em "%s". Entra em espera.',
+        [LockModeToStr(RequestedMode), TxId, Item]));
+  end;
 end;
 
 procedure TLockManager.ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
@@ -526,6 +543,8 @@ begin
     end;
     res.RemoveFromWaitQueue(TxId);
   end;
+
+  LogInfo('LockManager', Format('Todos os locks de T%d liberados (%d recursos desimpedidos).', [TxId, count]));
 end;
 
 function TLockManager.ReleaseLockOnItem(TxId: Integer; const Item: String): Boolean;

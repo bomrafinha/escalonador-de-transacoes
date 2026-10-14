@@ -14,7 +14,7 @@ unit udmDatabase;
 interface
 
 uses
-  Classes, SysUtils, sqldb, pqconnection, uTypes;
+  Classes, SysUtils, sqldb, pqconnection, uTypes, uLogger;
 
 type
   { DataModule para Gestão de Persistência no PostgreSQL }
@@ -124,6 +124,7 @@ begin
   if AHost <> '' then FHostName := AHost;
 
   try
+    LogInfo('DataModule', Format('Tentando conectar ao PostgreSQL [%s@%s:%s]...', [FUserName, FHostName, FDatabaseName]));
     FConn.DatabaseName := FDatabaseName;
     FConn.UserName := FUserName;
     FConn.HostName := FHostName;
@@ -131,11 +132,14 @@ begin
     FIsConnected := True;
 
     InitSchema;
+    LogInfo('DataModule', 'Conexão com PostgreSQL ativa e esquema inicializado.');
     Result := True;
   except
     on E: Exception do
     begin
       FIsConnected := False;
+      LogError('DataModule', Format('Falha ao conectar ao PostgreSQL [%s@%s:%s]: %s',
+        [FUserName, FHostName, FDatabaseName, E.Message]));
       Result := False;
     end;
   end;
@@ -145,12 +149,14 @@ procedure TdmDatabase.Disconnect;
 begin
   if FIsConnected then
   begin
+    LogInfo('DataModule', 'Fechando conexão com o PostgreSQL...');
     try
       if FTrans.Active then
         FTrans.Commit;
       FConn.Connected := False;
     except
-      // Silencia no shutdown
+      on E: Exception do
+        LogWarn('DataModule', Format('Aviso ao desconectar: %s', [E.Message]));
     end;
     FIsConnected := False;
   end;
@@ -159,6 +165,7 @@ end;
 procedure TdmDatabase.ExecuteSQL(const SQLText: String);
 begin
   if not FIsConnected then Exit;
+  LogDebug('DataModule', 'SQL Exec: ' + SQLText);
   try
     if not FTrans.Active then
       FTrans.StartTransaction;
@@ -169,8 +176,16 @@ begin
   except
     on E: Exception do
     begin
+      LogError('DataModule', Format('Erro na execução SQL: %s | Comando: %s', [E.Message, SQLText]));
       if FTrans.Active then
-        FTrans.Rollback;
+      begin
+        try
+          FTrans.Rollback;
+        except
+          on ERollback: Exception do
+            LogError('DataModule', 'Erro no Rollback de transação SQL: ' + ERollback.Message);
+        end;
+      end;
       raise;
     end;
   end;
@@ -228,28 +243,37 @@ begin
       [cleanVar, AInitialValue, AInitialValue]));
     Result := True;
   except
-    // Falha silenciosa se houver erro pontual
+    on E: Exception do
+      LogError('DataModule', Format('Falha ao assegurar variável "%s" no PostgreSQL: %s', [cleanVar, E.Message]));
   end;
 end;
 
 procedure TdmDatabase.ResetToInitial;
 begin
   if not FIsConnected then Exit;
+  LogInfo('DataModule', 'Reinicializando dados para os valores iniciais no PostgreSQL...');
   try
     ExecuteSQL('UPDATE simulador_dados SET valor = valor_inicial, ultima_tx = -1;');
     ExecuteSQL('TRUNCATE TABLE simulador_undo_log;');
+    LogInfo('DataModule', 'Valores restaurados e simulador_undo_log truncado com sucesso.');
   except
+    on E: Exception do
+      LogError('DataModule', 'Erro ao reinicializar variáveis no PostgreSQL: ' + E.Message);
   end;
 end;
 
 procedure TdmDatabase.Clear;
 begin
   if not FIsConnected then Exit;
+  LogInfo('DataModule', 'Executando limpeza completa de tabelas (TRUNCATE) no PostgreSQL...');
   try
     ExecuteSQL('TRUNCATE TABLE simulador_dados;');
     ExecuteSQL('TRUNCATE TABLE simulador_undo_log;');
     ExecuteSQL('TRUNCATE TABLE simulador_historico_execucoes;');
+    LogInfo('DataModule', 'Todas as tabelas do simulador foram limpas com sucesso.');
   except
+    on E: Exception do
+      LogError('DataModule', 'Erro ao truncar tabelas no PostgreSQL: ' + E.Message);
   end;
 end;
 
@@ -272,9 +296,21 @@ begin
       Result := FQuery.Fields[0].AsInteger;
     FQuery.Close;
     FTrans.Commit;
+    LogDebug('DataModule', Format('Leitura PostgreSQL: %s = %d (T%d)', [cleanVar, Result, TxId]));
   except
-    if FTrans.Active then
-      FTrans.Rollback;
+    on E: Exception do
+    begin
+      LogError('DataModule', Format('Erro ao ler variável "%s" para T%d: %s', [cleanVar, TxId, E.Message]));
+      if FTrans.Active then
+      begin
+        try
+          FTrans.Rollback;
+        except
+          on ERollback: Exception do
+            LogError('DataModule', 'Erro no Rollback de leitura: ' + ERollback.Message);
+        end;
+      end;
+    end;
   end;
 end;
 
@@ -297,16 +333,23 @@ begin
     ExecuteSQL(Format(
       'UPDATE simulador_dados SET valor = %d, ultima_tx = %d WHERE variavel = ''%s'';',
       [ANewValue, TxId, cleanVar]));
+    LogDebug('DataModule', Format('Escrita PostgreSQL: T%d atualizou "%s" para %d (valor anterior: %d)',
+      [TxId, cleanVar, ANewValue, oldVal]));
   except
+    on E: Exception do
+      LogError('DataModule', Format('Erro ao persistir escrita de T%d em "%s": %s', [TxId, cleanVar, E.Message]));
   end;
 end;
 
 procedure TdmDatabase.CommitTx(TxId: Integer);
 begin
   if not FIsConnected then Exit;
+  LogInfo('DataModule', Format('Consolidando COMMIT de T%d no PostgreSQL: descartando undo_log.', [TxId]));
   try
     ExecuteSQL(Format('DELETE FROM simulador_undo_log WHERE tx_id = %d;', [TxId]));
   except
+    on E: Exception do
+      LogError('DataModule', Format('Falha ao expurgar undo_log no Commit de T%d: %s', [TxId, E.Message]));
   end;
 end;
 
@@ -325,6 +368,7 @@ begin
   undoItems := nil;
   if not FIsConnected then Exit;
 
+  LogWarn('DataModule', Format('Iniciando ROLLBACK de T%d no PostgreSQL via simulador_undo_log...', [TxId]));
   try
     if not FTrans.Active then
       FTrans.StartTransaction;
@@ -352,12 +396,28 @@ begin
       ExecuteSQL(Format(
         'UPDATE simulador_dados SET valor = %d, ultima_tx = -1 WHERE variavel = ''%s'';',
         [undoItems[i].OldVal, undoItems[i].VarName]));
+      SetLength(RolledBackVars, Length(RolledBackVars) + 1);
+      RolledBackVars[High(RolledBackVars)] := Format('%s: restaurado para %d',
+        [undoItems[i].VarName, undoItems[i].OldVal]);
     end;
 
     ExecuteSQL(Format('DELETE FROM simulador_undo_log WHERE tx_id = %d;', [TxId]));
+    LogInfo('DataModule', Format('ROLLBACK de T%d finalizado no PostgreSQL: %d variáveis restauradas.',
+      [TxId, Length(RolledBackVars)]));
   except
-    if FTrans.Active then
-      FTrans.Rollback;
+    on E: Exception do
+    begin
+      LogError('DataModule', Format('Erro catastrófico no Rollback de T%d: %s', [TxId, E.Message]));
+      if FTrans.Active then
+      begin
+        try
+          FTrans.Rollback;
+        except
+          on ERollback: Exception do
+            LogError('DataModule', 'Erro no Rollback de transação de rollback: ' + ERollback.Message);
+        end;
+      end;
+    end;
   end;
 end;
 
@@ -379,8 +439,17 @@ begin
     FQuery.Close;
     FTrans.Commit;
   except
-    if FTrans.Active then
-      FTrans.Rollback;
+    on E: Exception do
+    begin
+      LogError('DataModule', Format('Erro ao verificar existência da variável "%s": %s', [cleanVar, E.Message]));
+      if FTrans.Active then
+      begin
+        try
+          FTrans.Rollback;
+        except
+        end;
+      end;
+    end;
   end;
 end;
 
@@ -414,8 +483,17 @@ begin
     else
       Result := Result + ' [PostgreSQL: ' + FDatabaseName + ']';
   except
-    if FTrans.Active then
-      FTrans.Rollback;
+    on E: Exception do
+    begin
+      LogError('DataModule', Format('Erro ao listar variáveis formatadas: %s', [E.Message]));
+      if FTrans.Active then
+      begin
+        try
+          FTrans.Rollback;
+        except
+        end;
+      end;
+    end;
   end;
 end;
 
@@ -434,8 +512,17 @@ begin
     FQuery.Close;
     FTrans.Commit;
   except
-    if FTrans.Active then
-      FTrans.Rollback;
+    on E: Exception do
+    begin
+      LogError('DataModule', Format('Erro ao consultar contagem do undo_log para T%d: %s', [TxId, E.Message]));
+      if FTrans.Active then
+      begin
+        try
+          FTrans.Rollback;
+        except
+        end;
+      end;
+    end;
   end;
 end;
 
@@ -454,6 +541,8 @@ begin
       'VALUES (%d, ''%s'', %d, ''%s'', ''%s'', ''%s'');',
       [StepNum, KindStr, TxId, cleanOp, cleanMsg, cleanDet]));
   except
+    on E: Exception do
+      LogWarn('DataModule', Format('Falha ao auditar passo %d no PostgreSQL: %s', [StepNum, E.Message]));
   end;
 end;
 
