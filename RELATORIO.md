@@ -229,7 +229,24 @@ classDiagram
         +Write(TxId, VarName, Val) Integer
         +Commit(TxId)
         +Rollback(TxId)
+        +LogExecutionStep(...)
     }
+
+    class TPostgresDatabase {
+        -FConn: TPQConnection
+        -FTrans: TSQLTransaction
+        -FQuery: TSQLQuery
+        -FIsConnected: Boolean
+        +Connect() Boolean
+        +Disconnect()
+        +Read(TxId, VarName) Integer
+        +Write(TxId, VarName, Val) Integer
+        +Commit(TxId)
+        +Rollback(TxId)
+        +LogExecutionStep(...)
+    }
+
+    TDatabase <|-- TPostgresDatabase
 
     class TWaitForGraph {
         -FEdges: TObjectList
@@ -259,27 +276,59 @@ classDiagram
     THistory o-- TOperation
 ```
 
-### 5.2. Banco de Dados em Memória e Undo Log (`uDatabase.pas`)
+### 5.2. Banco de Dados, DataModule e Persistência Real (`uDatabase.pas`, `udmDatabase.pas` e `uPostgresDatabase.pas`)
+
+O sistema foi modelado aplicando o princípio da **Inversão de Dependência e Substituição de Liskov (LSP)**: o escalonador (`TStrict2PLScheduler`) depende unicamente da abstração `TDatabase`. Isso viabiliza dois backends intercambiáveis de forma transparente:
+
+1. **`TDatabase` (Memória RAM):** Mantém variáveis como objetos `TDatabaseVariable` em uma lista `TObjectList`. Cada escrita armazena um registro no objeto `TUndoEntry`. No rollback, o log é percorrido em ordem LIFO restaurando os valores anteriores.
+2. **`TPostgresDatabase` com DataModule (`udmDatabase.pas`):** Subclasse especializada de `TDatabase` que encapsula o DataModule oficial do Lazarus (`TdmDatabase = class(TDataModule)`), isolando componentes de conexão (`TPQConnection`), transação (`TSQLTransaction`) e execução (`TSQLQuery`). Realiza a persistência física das variáveis, logs transacionais e trilha de auditoria no PostgreSQL real:
+   - **`simulador_dados`:** `variavel VARCHAR(64) PRIMARY KEY, valor INT, valor_inicial INT, ultima_tx INT`;
+   - **`simulador_undo_log`:** `id SERIAL PRIMARY KEY, tx_id INT, variavel VARCHAR(64), valor_antigo INT, valor_novo INT, criado_em TIMESTAMP`;
+   - **`simulador_historico_execucoes`:** `id SERIAL PRIMARY KEY, passo INT, tipo VARCHAR(32), tx_id INT, operacao VARCHAR(32), mensagem TEXT, detalhes TEXT, criado_em TIMESTAMP`.
+
+#### Análise Arquitetural: DataModule com SQLdb Nativo vs. ZeosLib (ZeosDBO)
+Durante o desenvolvimento, avaliou-se a utilização do **ZeosLib** (`TZConnection`, `TZQuery`) versus **SQLdb nativo do Free Pascal** (`TPQConnection`, `TSQLQuery` encapsulados em `TDataModule`):
+- **Portabilidade Acadêmica:** O ZeosLib é uma biblioteca de terceiros que precisa ser instalada previamente via *Online Package Manager (OPM)* no Lazarus de quem executa. Se o professor avaliador tentar compilar o projeto em uma máquina sem o Zeos instalado, a compilação falhará imediatamente por falta de pacotes (`zcomponent`).
+- **Autocontenção da FCL (Free Component Library):** O `sqldb` / `pqconnection` é nativo e distribuído junto com 100% das instalações do Free Pascal e do Lazarus. Permite compilação limpa imediata via `make`, `lazbuild` ou `fpc`, sem instalar nenhum pacote extra.
+- **Padrão DataModule:** A utilização de `TDataModule` (`TdmDatabase`) atende plenamente ao padrão visual e estrutural do Lazarus, isolando a camada de dados em uma unidade autônoma que pode ser visualmente editada no designer do Lazarus ou instanciada dinamicamente via código.
+- **Intercambiabilidade:** Como a camada de dados está desacoplada via `TDatabase` e `TdmDatabase`, a migração entre SQLdb e ZeosLib (se desejada) restringe-se exclusivamente ao DataModule, sem impactar qualquer regra de negócio ou lógica do escalonador 2PL Strict.
+
 ```pascal
 type
-  TDatabaseVariable = record
-    Name: String;             // Nome do dado ('x', 'y', etc.)
-    CurrentValue: Integer;    // Valor atual em memória
-    InitialValue: Integer;    // Valor inicial
-    LastModifiedByTx: Integer;// ID da transação que escreveu por último
+  { Entidade orientada a objetos de variável do banco }
+  TDatabaseVariable = class
+  private
+    FName: String;
+    FCurrentValue: Integer;
+    FInitialValue: Integer;
+    FLastModifiedByTx: Integer;
+  public
+    constructor Create(const AName: String; AInitialValue: Integer = 0);
+    procedure Write(TxId: Integer; ANewValue: Integer);
+    procedure ResetToInitial;
+    property Name: String read FName;
+    property CurrentValue: Integer read FCurrentValue write FCurrentValue;
   end;
 
-  TUndoRecord = record
-    TxId: Integer;            // Transação que efetuou a modificação
-    Item: String;             // Variável alterada
-    OldValue: Integer;        // Valor anterior (para restauração)
-    NewValue: Integer;        // Novo valor atribuído
+  { Entidade do Undo Log para Rollback estrito }
+  TUndoEntry = class
+  private
+    FTxId: Integer;
+    FItemName: String;
+    FOldValue: Integer;
+    FNewValue: Integer;
+  public
+    constructor Create(ATxId: Integer; const AItem: String; AOldVal, ANewVal: Integer);
+    property TxId: Integer read FTxId;
+    property ItemName: String read FItemName;
+    property OldValue: Integer read FOldValue;
+    property NewValue: Integer read FNewValue;
   end;
 
   TDatabase = class
   private
-    FVars: array of TDatabaseVariable;
-    FUndoLog: array of TUndoRecord;
+    FVars: TObjectList;
+    FUndoLog: TObjectList;
   public
     function Read(TxId: Integer; const AName: String): Integer;
     function Write(TxId: Integer; const AName: String; ANewValue: Integer): Integer;
@@ -408,8 +457,11 @@ No terminal, na raiz do repositório:
 # Compilar o simulador e a suíte de testes:
 make
 
+# Ou compilar via Lazarus (lazbuild):
+make lazarus
+
 # Ou compilar diretamente com o fpc:
-fpc -Mobjfpc -Sh -O2 -Fusrc src/simulador.pas -obin/simulador
+fpc -Mobjfpc -Sh -O2 -Fusrc escalonador.lpr -obin/simulador
 fpc -Mobjfpc -Sh -O2 -Fusrc tests/test_suite.pas -obin/test_suite
 ```
 
@@ -419,14 +471,23 @@ make test
 # Ou:
 ./bin/test_suite
 ```
-*Resultado:* Todos os 37 testes unitários e de integração são executados e validados automaticamente.
+*Resultado:* Todos os 47 testes unitários e de integração são executados e validados automaticamente (100% de sucesso), cobrindo serialização, locks S e X, upgrades, deadlocks em ciclo de 2 e 3 transações, rollback em memória e integração completa com banco de dados PostgreSQL real.
 
-### 7.4. Execução Interativa do Simulador
+### 7.4. Execução Interativa e Modos de Operação
 ```bash
+# Execução padrão em modo interativo com console ANSI:
 make run
 # Ou:
 ./bin/simulador
+
+# Executar com persistência ativa no PostgreSQL real:
+./bin/simulador --postgres
+
+# Executar um cenário diretamente via linha de comando em modo automático:
+./bin/simulador --scenario 4 --postgres --auto
 ```
+
+No menu interativo do console, a opção `[6] Alternar Banco de Dados (Memória RAM <-> PostgreSQL)` permite alternar em tempo de execução entre o banco simulado em memória RAM e a base relacional persistente PostgreSQL (`escalonador_sgbd`).
 
 ### 7.5. Como Importar e Executar no Lazarus IDE
 O projeto inclui os arquivos oficiais do Lazarus (`escalonador.lpi` e `escalonador.lpr`), permitindo abertura direta:

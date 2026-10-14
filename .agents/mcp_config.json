@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "postgres-sgbd": {
+      "command": "psql",
+      "args": [
+        "-d",
+        "escalonador_sgbd"
+      ],
+      "env": {
+        "PGDATABASE": "escalonador_sgbd",
+        "PGUSER": "rafinha"
+      }
+    }
+  }
+}

@@ -377,6 +377,9 @@ begin
   SetLength(FLogEntries, logIdx + 1);
   FLogEntries[logIdx] := entry;
 
+  if Assigned(FDatabase) then
+    FDatabase.LogExecutionStep(FStepCounter, StepActionKindToStr(Kind), PrimaryTx, OpStr, Msg, Details);
+
   if Assigned(FOnStep) then
     FOnStep(entry, GetSnapshot);
 end;

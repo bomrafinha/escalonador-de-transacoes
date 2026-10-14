@@ -35,6 +35,8 @@ Este software simula:
 ## ✨ Funcionalidades e Destaques
 
 - **100% em Object Pascal:** Código modular, legível e compilável com o Free Pascal Compiler (`fpc 3.2.2`).
+- **Arquitetura Orientada a Objetos Pura:** Polimorfismo de operações (`TOperation`, `TReadOperation`, `TWriteOperation`, `TCommitOperation`, `TAbortOperation`) e abstração de banco de dados (`TDatabase`).
+- **Persistência Dupla (Memória RAM & PostgreSQL Real):** Suporte nativo tanto para banco em memória quanto para banco relacional real via PostgreSQL (`sqldb` / `pqconnection`), persistindo variáveis (`simulador_dados`), Undo Log (`simulador_undo_log`) e histórico de auditoria (`simulador_historico_execucoes`).
 - **Construção Passo a Passo da HF:** Visualização interativa no console com cores ANSI, tabelas dinâmicas de locks, filas de espera FIFO e grafo WFG.
 - **Detecção Precisa de Ciclos:** Algoritmo DFS com coloração de 3 estados para ciclos de 2, 3 ou mais transações.
 - **5 Critérios de Seleção de Vítima:**
@@ -43,9 +45,9 @@ Este software simula:
   - Transação mais antiga (*Oldest*);
   - Solicitante mais recente (*Most Recent Requester*);
   - Transação com menos locks retidos.
-- **Banco de Dados em Memória com Undo Log:** Restaura valores das variáveis com exatidão após abortos por deadlock.
+- **Banco de Dados com Undo Log Transacional:** Restaura valores das variáveis com exatidão após abortos por deadlock.
 - **Parser Flexível e Tolerante:** Aceita notações como `r1(x) w1(x) c1`, `r1[x]; w1[x, 50]; c1` e `r(1, x) c(1)`.
-- **Suíte com 37 Testes Automatizados:** Testes unitários e de integração cobrindo todos os casos limite e cenários concorrentes.
+- **Suíte com 47 Testes Automatizados:** Testes unitários e de integração cobrindo todos os casos limite, cenários concorrentes e integração com PostgreSQL real.
 
 ---
 
@@ -82,17 +84,21 @@ escalonador-de-transacoes/
 ├── Makefile                          # Script de compilação, teste e limpeza
 ├── README.md                         # Documentação principal do repositório
 ├── RELATORIO.md                      # Relatório técnico completo para envio no AVA
+├── DESCRICAO_DO_TRABALHO.md          # Enunciado original completo da proposta do professor
 ├── src/                              # Código-fonte em Object Pascal
-│   ├── uTypes.pas                    # Tipos, registros, operações, enumerações e utilitários
+│   ├── uTypes.pas                    # Tipos, registros, operações polimórficas e utilitários
 │   ├── uDatabase.pas                 # Simulação do BD em memória e Undo Log de rollback
-│   ├── uLockManager.pas              # Gerenciador da Tabela de Bloqueios Strict 2PL e filas
+│   ├── udmDatabase.pas               # DataModule Lazarus (TDataModule) para persistência
+│   ├── udmDatabase.lfm               # Metadados do formulário/DataModule para o Lazarus IDE
+│   ├── uPostgresDatabase.pas         # Banco de dados persistente no PostgreSQL (sqldb/pqconnection)
+│   ├── uLockManager.pas              # Gerenciador da Tabela de Bloqueios Strict 2PL e filas FIFO
 │   ├── uDeadlockDetector.pas         # Grafo de Espera (WFG), detecção DFS e seleção de vítima
 │   ├── uParser.pas                   # Parser robusto para histórias de entrada
 │   ├── uScheduler.pas                # Motor central do escalonador Strict 2PL
 │   ├── uUI.pas                       # Interface rica no console (ANSI, tabelas, relatórios)
 │   └── simulador.pas                 # Ponto de entrada (CLI e menu interativo)
 ├── tests/
-│   └── test_suite.pas                # Bateria com 37 testes automatizados
+│   └── test_suite.pas                # Bateria com 47 testes automatizados
 └── exemplos/
     ├── cenario1_sem_conflito.txt     # Execução serial sem atrasos
     ├── cenario2_delay_commit.txt     # Conflito X vs S e liberação no commit
@@ -110,6 +116,7 @@ escalonador-de-transacoes/
 ### Pré-requisitos
 - Compilador Free Pascal (`fpc 3.2.0` ou superior).
 - Utilitário `make`.
+- *(Opcional)* PostgreSQL (`psql`) local para persistência real em disco.
 
 ### Compilação Rápida
 ```bash
@@ -143,7 +150,7 @@ make run
 
 ## 🧪 Bateria de Testes Automatizados
 
-Para rodar todos os 37 testes automatizados com validação instantânea:
+Para rodar todos os 47 testes automatizados com validação instantânea:
 ```bash
 make test
 # Ou:
@@ -156,7 +163,8 @@ Todos os testes validam:
 - Retenção estrita até o commit e desbloqueio em cascata;
 - Upgrades de lock;
 - Resolução de deadlock 2x2 e ciclo de 3 transações;
-- Rollback fiel no banco de dados e restauração da HF.
+- Rollback fiel no banco de dados e restauração da HF;
+- Conexão, persistência, rollback e auditoria no PostgreSQL real.
 
 ---
 
@@ -167,6 +175,9 @@ O executável `./bin/simulador` pode ser executado diretamente por scripts de co
 ```bash
 # Executar um cenário pré-definido em modo automático contínuo:
 ./bin/simulador --scenario 4 --auto
+
+# Executar com backend do PostgreSQL real:
+./bin/simulador --scenario 4 --postgres --auto
 
 # Executar uma história a partir de um arquivo e salvar relatório em texto:
 ./bin/simulador -f exemplos/cenario4_deadlock_classico.txt -a -o relatorio.txt

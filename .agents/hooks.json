@@ -1,0 +1,17 @@
+{
+  "build-and-test-validator": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./.agents/scripts/verify_build.sh",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -17,6 +17,8 @@ LAZARUS_TARGET = $(BIN_DIR)/escalonador
 
 SRCS = $(SRC_DIR)/uTypes.pas \
        $(SRC_DIR)/uDatabase.pas \
+       $(SRC_DIR)/udmDatabase.pas \
+       $(SRC_DIR)/uPostgresDatabase.pas \
        $(SRC_DIR)/uLockManager.pas \
        $(SRC_DIR)/uDeadlockDetector.pas \
        $(SRC_DIR)/uParser.pas \

@@ -24,7 +24,7 @@
     <RunParams>
       <FormatVersion Value="2"/>
     </RunParams>
-    <Units Count="8">
+    <Units Count="10">
       <Unit0>
         <Filename Value="escalonador.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -57,6 +57,17 @@
         <Filename Value="src/uUI.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit7>
+      <Unit8>
+        <Filename Value="src/uPostgresDatabase.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit8>
+      <Unit9>
+        <Filename Value="src/udmDatabase.pas"/>
+        <IsPartOfProject Value="True"/>
+        <ComponentName Value="dmDatabase"/>
+        <HasResources Value="True"/>
+        <ResourceBaseClass Value="DataModule"/>
+      </Unit9>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

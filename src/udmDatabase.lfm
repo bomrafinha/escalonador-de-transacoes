@@ -1,0 +1,7 @@
+object dmDatabase: TdmDatabase
+  OldCreateOrder = False
+  Height = 200
+  HorizontalOffset = 300
+  VerticalOffset = 200
+  Width = 300
+end

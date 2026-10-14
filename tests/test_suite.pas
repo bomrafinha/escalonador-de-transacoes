@@ -11,7 +11,7 @@ program test_suite;
 
 uses
   SysUtils, Classes,
-  uTypes, uDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler;
+  uTypes, uDatabase, uPostgresDatabase, uLockManager, uDeadlockDetector, uParser, uScheduler;
 
 var
   TotalTests: Integer = 0;
@@ -300,6 +300,62 @@ begin
   end;
 end;
 
+procedure TestPostgresIntegration;
+var
+  pgDB: TPostgresDatabase;
+  rolledBack: TStringDynArray;
+  lm: TLockManager;
+  wfg: TWaitForGraph;
+  sch: TStrict2PLScheduler;
+  parseRes: TParseResult;
+begin
+  WriteLn(sLineBreak + '--- Teste 9: Integração com PostgreSQL Real (sqldb / pqconnection) ---');
+  pgDB := TPostgresDatabase.Create('escalonador_sgbd', 'rafinha', '');
+  try
+    AssertTrue(pgDB.IsConnected, 'PostgreSQL: Conexão ativa com o banco escalonador_sgbd');
+    if not pgDB.IsConnected then Exit;
+
+    pgDB.Clear;
+    pgDB.EnsureVariable('saldo', 100);
+    AssertTrue(pgDB.Read(1, 'saldo') = 100, 'PostgreSQL: Leitura de valor inicial (100)');
+
+    // T1 altera saldo para 250
+    pgDB.Write(1, 'saldo', 250);
+    AssertTrue(pgDB.Read(1, 'saldo') = 250, 'PostgreSQL: Escrita atualizou tabela simulador_dados para 250');
+    AssertTrue(pgDB.GetUndoLogCountForTx(1) = 1, 'PostgreSQL: simulador_undo_log registrou 1 alteração');
+
+    // T1 aborta: deve reverter para 100
+    pgDB.Rollback(1, rolledBack);
+    AssertTrue(pgDB.Read(0, 'saldo') = 100, 'PostgreSQL: Rollback restaurou valor anterior (100)');
+    AssertTrue(pgDB.GetUndoLogCountForTx(1) = 0, 'PostgreSQL: simulador_undo_log de T1 limpo após Rollback');
+
+    // T2 escreve e comita: valor deve persistir
+    pgDB.Write(2, 'saldo', 500);
+    pgDB.Commit(2);
+    AssertTrue(pgDB.Read(0, 'saldo') = 500, 'PostgreSQL: Commit consolidou valor 500 na tabela');
+
+    // Executa simulação completa de Deadlock (Strict 2PL) sobre o banco PostgreSQL
+    parseRes := THistoryParser.ParseHistory('r1(x) r2(y) w1(y) w2(x) c1 c2');
+    lm := TLockManager.Create;
+    wfg := TWaitForGraph.Create;
+    sch := TStrict2PLScheduler.Create(pgDB, lm, wfg);
+    try
+      sch.LoadHistory(parseRes.History);
+      sch.RunToEnd;
+      AssertTrue(sch.IsFinished, 'PostgreSQL: Simulação Strict 2PL completada com sucesso');
+      AssertTrue(sch.DeadlocksResolved = 1, 'PostgreSQL: Deadlock detectado e resolvido com persistência');
+      AssertTrue(pgDB.HasVariable('x') and pgDB.HasVariable('y'), 'PostgreSQL: Variáveis x e y persistidas na tabela');
+    finally
+      sch.Free;
+      wfg.Free;
+      lm.Free;
+      parseRes.History.Free;
+    end;
+  finally
+    pgDB.Free;
+  end;
+end;
+
 begin
   WriteLn('=============================================================================');
   WriteLn('  BATERIA DE TESTES AUTOMATIZADOS - ESCALONADOR 2PL STRICT (SGBD)');
@@ -314,6 +370,7 @@ begin
   TestClassicDeadlock2Tx;
   TestDeadlockCycle3Tx;
   TestDatabaseRollback;
+  TestPostgresIntegration;
 
   WriteLn(sLineBreak + '=============================================================================');
   WriteLn(Format('  RESULTADO: %d/%d testes passaram (%d falhas)',

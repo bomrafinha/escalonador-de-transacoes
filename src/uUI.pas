@@ -52,7 +52,8 @@ type
 
     { Telas e Menus }
     class procedure PrintBanner;
-    class procedure PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion);
+    class procedure PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion;
+      const DBBackendName: String = 'Memória (RAM)');
     class procedure PrintCriterionMenu(CurrentCriterion: TVictimCriterion);
     class procedure PrintScenariosMenu;
 
@@ -130,9 +131,10 @@ begin
   WriteLn(Colorize('╚════════════════════════════════════════════════════════════════════════════╝', acBrightCyan));
 end;
 
-class procedure TConsoleUI.PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion);
+class procedure TConsoleUI.PrintMainMenu(StepByStepMode: Boolean; Criterion: TVictimCriterion;
+  const DBBackendName: String);
 var
-  modeStr: String;
+  modeStr, dbStr: String;
 begin
   PrintBanner;
   WriteLn;
@@ -142,6 +144,12 @@ begin
   else
     modeStr := Colorize('AUTOMÁTICO (Direto)', acBrightGreen);
 
+  if Pos('PostgreSQL', DBBackendName) > 0 then
+    dbStr := Colorize(DBBackendName, acBrightGreen)
+  else
+    dbStr := Colorize(DBBackendName, acBrightCyan);
+
+  WriteLn('    • Banco de Dados: ', dbStr);
   WriteLn('    • Modo de Execução: ', modeStr);
   WriteLn('    • Critério de Vítima (Deadlock): ', Colorize(VictimCriterionToStr(Criterion), acBrightCyan));
   WriteLn;
@@ -151,11 +159,12 @@ begin
   WriteLn('    [3] Carregar História Inicial (HI) de arquivo texto');
   WriteLn('    [4] Alternar Modo de Execução (Passo a Passo / Automático)');
   WriteLn('    [5] Alterar Critério de Escolha da Vítima de Deadlock');
-  WriteLn('    [6] Executar Bateria de Testes Automatizados (37 testes)');
+  WriteLn('    [6] Alternar Banco de Dados (Memória RAM <-> PostgreSQL)');
+  WriteLn('    [7] Executar Bateria de Testes Automatizados');
   WriteLn('    [0] Sair');
   WriteLn;
   PrintLine(78, '-');
-  Write(Bold('  Escolha uma opção [0-6]: '));
+  Write(Bold('  Escolha uma opção [0-7]: '));
 end;
 
 class procedure TConsoleUI.PrintCriterionMenu(CurrentCriterion: TVictimCriterion);
