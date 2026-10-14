@@ -7,6 +7,23 @@
              saída em console (opcional), rastreamento de componentes e captura
              estruturada de exceções.
   Compatibilidade: Free Pascal Compiler (fpc) e Lazarus IDE.
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: SUBSISTEMA DE LOGS E CICLO DE VIDA NO PASCAL
+  ---------------------------------------------------------------------------
+  1. BLOCOS 'initialization' E 'finalization':
+     - Em Object Pascal, qualquer 'unit' pode ter duas seções especiais no final:
+       a) 'initialization': Executada automaticamente pelo runtime do Pascal
+          logo quando o programa inicia (antes mesmo do 'begin' do programa principal).
+       b) 'finalization': Executada automaticamente quando o processo está encerrando.
+     - Usamos isso para inicializar a instância global 'GLogger' e desalocá-la com
+       'GLogger.Free' no encerramento, garantindo ZERO vazamento de memória (0 leaks)!
+
+  2. PERSISTÊNCIA ROBUSTA (IMMEDIATE FLUSH):
+     - Em sistemas aeroespaciais ou de missão crítica, logs não podem ficar retidos
+       em buffers de memória que se perdem se o processo falhar.
+     - Cada entrada é gravada no disco via 'AssignFile'/'Append'/'CloseFile',
+       garantindo que o arquivo de log contenha o histórico exato até o último microssegundo.
 =============================================================================}
 unit uLogger;
 

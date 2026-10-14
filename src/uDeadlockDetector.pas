@@ -1,9 +1,42 @@
 {=============================================================================
   Unidade: uDeadlockDetector
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Modelagem Orientada a Objetos (OO) do Grafo de Espera (WFG):
-             TWFGEdge (classe para arestas) e TWaitForGraph (gerenciador do
-             grafo, detecção de ciclos via DFS e seleção de vítima).
+  Descrição: Modelagem Orientada a Objetos (OO) do Grafo de Espera (Wait-For Graph - WFG):
+             TWFGEdge (classe para arestas direcionadas) e TWaitForGraph (gerenciador
+             do grafo, algoritmo DFS de detecção de ciclo e seleção de vítima).
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: GRAFO DE ESPERA (WFG) E DETECÇÃO DE DEADLOCK
+  ---------------------------------------------------------------------------
+  1. O QUE É UM DEADLOCK (IMPASSE)?
+     - No controle de concorrência por bloqueios (2PL), um Deadlock ocorre quando
+       duas ou mais transações entram em espera mútua circular por recursos.
+       Exemplo clássico 2x2:
+         - T1 detém S(x) e solicita X(y), ficando em espera por T2.
+         - T2 detém S(y) e solicita X(x), ficando em espera por T1.
+       Nenhuma das duas conseguirá avançar autonomamente, paralisando o sistema!
+
+  2. MODELAGEM DO GRAFO DE ESPERA (Wait-For Graph - WFG):
+     - Vértices: Transações ativas no escalonador.
+     - Arestas Direcionadas (FromTx -> ToTx): Indicam que FromTx está BLOQUEADA
+       aguardando que ToTx libere um determinado recurso de dado.
+
+  3. ALGORITMO DE DETECÇÃO (Busca em Profundidade - DFS com Coloração):
+     - Teoria dos Grafos: Um grafo direcionado possui um ciclo se e somente se
+       uma Busca em Profundidade (DFS) encontra uma aresta de retorno (back-edge)
+       para um vértice ancestral ainda na pilha de recursão.
+     - Cores clássicas de Cormen/CLRS:
+       - 0 (Branco): Nó ainda não visitado.
+       - 1 (Cinza): Nó sendo visitado (está na pilha ativa de recursão da DFS).
+       - 2 (Preto): Nó completamente explorado e fechado.
+     - Se durante a DFS a partir de 'u' encontramos um vizinho 'v' que é CINZA,
+       encontramos uma aresta direcionada voltando para um ancestral: CICLO DETECTADO!
+
+  4. TRATAMENTO E SELEÇÃO DE VÍTIMA:
+     - Detectado o ciclo, o escalonador deve escolher uma transação Vítima para abortar.
+     - A vítima sofre Rollback de suas alterações no banco via Undo Log, tem suas
+       operações removidas da HF e é reinserida ao final da HI.
+     - Seus bloqueios são liberados, quebrando o ciclo e permitindo às demais prosseguir.
 =============================================================================}
 unit uDeadlockDetector;
 
@@ -15,15 +48,16 @@ uses
   SysUtils, Classes, Contnrs, uTypes, uLogger;
 
 type
-  { Objeto que representa uma Aresta Direcionada no Grafo de Espera: FromTx -> ToTx }
+  { Objeto que representa uma Aresta Direcionada no Grafo de Espera: FromTx -> ToTx
+    Indica que a transação FromTx está bloqueada aguardando ToTx liberar 'Item'. }
   TWFGEdge = class
   private
     FFromTx: Integer;         { Transação que está esperando (solicitante) }
     FToTx: Integer;           { Transação detentora do lock (pela qual se espera) }
-    FItem: String;            { Item de dado em disputa }
-    FRequestedMode: TLockMode;{ Modo solicitado (S ou X) }
-    FHeldMode: TLockMode;     { Modo detido por ToTx }
-    FCreatedOrder: Integer;   { Ordem sequencial de criação da aresta }
+    FItem: String;            { Item de dado em disputa (ex: 'x', 'y') }
+    FRequestedMode: TLockMode;{ Modo solicitado (lmShared ou lmExclusive) }
+    FHeldMode: TLockMode;     { Modo retido por ToTx no instante do conflito }
+    FCreatedOrder: Integer;   { Ordem sequencial de criação para desempate FIFO }
   public
     constructor Create(AFromTx, AToTx: Integer; const AItem: String;
       AReqMode, AHeldMode: TLockMode; AOrder: Integer);

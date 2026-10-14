@@ -6,6 +6,22 @@
              (TdmDatabase em udmDatabase.pas).
              Herda de TDatabase (Polimorfismo OO), mantendo compatibilidade
              direta com o escalonador e com o designer visual do Lazarus.
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: PADRÃO ADAPTER E POLIMORFISMO DE BANCO DE DADOS
+  ---------------------------------------------------------------------------
+  1. PADRÃO DE PROJETO ADAPTER / POLIMORFISMO:
+     - 'TPostgresDatabase = class(TDatabase)': Herda da classe base de banco de dados.
+     - O escalonador interage única e exclusivamente com a abstração 'TDatabase'.
+     - Quando passamos uma instância de 'TPostgresDatabase', o escalonador nem sabe
+       que está falando com o PostgreSQL: ele simplesmente chama 'Database.Write'
+       ou 'Database.Commit', e o polimorfismo em tempo de execução despacha a chamada
+       para o DataModule físico ('FDM.WriteVariable')!
+
+  2. SEPARAÇÃO DE RESPONSABILIDADES:
+     - O escalonador cuida da lógica do protocolo Strict 2PL e do Grafo de Espera (WFG).
+     - O DataModule (TdmDatabase) cuida do SQL, tabelas e integridade relacional.
+     - Esta classe (TPostgresDatabase) faz a ponte limpa entre os dois mundos.
 =============================================================================}
 unit uPostgresDatabase;
 

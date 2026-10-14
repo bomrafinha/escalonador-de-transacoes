@@ -1,9 +1,35 @@
 {=============================================================================
   Unidade: uLockManager
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
-  Descrição: Modelagem Orientada a Objetos (OO) do Gerenciador de Bloqueios:
-             TLockHolder (detentor), TLockWaitRequest (solicitação em fila),
-             TResourceLock (bloqueio do recurso) e TLockManager (gerenciador).
+  Descrição: Modelagem Orientada a Objetos (OO) da Tabela de Bloqueios (Lock Table):
+             TLockHolder (detentor), TLockWaitRequest (solicitação em fila FIFO),
+             TResourceLock (bloqueio do recurso de dado) e TLockManager (gerenciador).
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: TABELA DE BLOQUEIOS NO PROTOCOLO STRICT 2PL
+  ---------------------------------------------------------------------------
+  1. TABELA DE BLOQUEIOS (Lock Table):
+     - Em um SGBD real, a Tabela de Bloqueios mapeia cada recurso ('x', 'y', etc.)
+       para duas estruturas fundamentais:
+       a) Lista de Detentores (Holders): quem atualmente possui lock sobre o item.
+       b) Fila de Espera (Wait Queue): quem solicitou lock e está em DELAY.
+
+  2. MATRIZ DE COMPATIBILIDADE DE BLOQUEIOS:
+     - Shared (S) x Shared (S)        -> COMPATÍVEL (várias leituras concorrentes)
+     - Shared (S) x Exclusive (X)     -> INCOMPATÍVEL (conflito -> entra em DELAY)
+     - Exclusive (X) x Exclusive (X)  -> INCOMPATÍVEL (conflito -> entra em DELAY)
+
+  3. ELEVAÇÃO DE BLOQUEIO (LOCK UPGRADE):
+     - Ocorre quando a transação já detém S(x) para ler e agora solicita w(x),
+       exigindo X(x).
+     - Se ela for a ÚNICA detentora de S(x), o upgrade para X(x) é imediato.
+     - Se outras transações também retiverem S(x), ela não pode promover e entra
+       em DELAY aguardando as outras comitarem/liberarem seus S(x).
+
+  4. LIBERAÇÃO ESTRITA (STRICT 2PL):
+     - No 2PL tradicional, os locks podem ser liberados na fase de contração.
+     - No 2PL Estrito (Strict 2PL), NENHUM lock é liberado antes do COMMIT ou ABORT.
+       Isso previne leituras sujas e garante que abortos não precisem cascatear!
 =============================================================================}
 unit uLockManager;
 
@@ -15,12 +41,12 @@ uses
   SysUtils, Classes, Contnrs, uTypes, uLogger;
 
 type
-  { Resultado de uma requisição de bloqueio }
+  { Resultado retornado após avaliar uma solicitação de bloqueio }
   TLockRequestResult = (
-    lrrGranted,        { Lock concedido imediatamente }
-    lrrAlreadyHeld,    { Transação já possuía o lock necessário }
-    lrrUpgraded,       { Upgrade de S-lock para X-lock concedido }
-    lrrDeniedConflict  { Lock negado por incompatibilidade; deve aguardar (DELAY) }
+    lrrGranted,        { Concedido imediatamente: recurso livre ou compatível }
+    lrrAlreadyHeld,    { Transação já possuía o lock solicitado ou superior }
+    lrrUpgraded,       { Upgrade de S-lock para X-lock concedido com sucesso }
+    lrrDeniedConflict  { Negado por conflito: transação deve ser colocada em DELAY }
   );
 
   { Objeto que representa um Detentor de Lock sobre um Recurso }
@@ -205,26 +231,31 @@ begin
 
   existingHolder := FindHolder(TxId);
 
-  // CASO 1: A transação já possui lock sobre este recurso
+  // CASO 1: A transação já possui algum lock sobre este recurso.
+  // Pode ser que já tenha o que precisa, ou pode solicitar uma elevação (UPGRADE S -> X).
   if existingHolder <> nil then
   begin
+    // Se já detém Exclusivo (X), já possui o privilégio máximo (pode ler e escrever).
     if existingHolder.Mode = lmExclusive then
       Exit(lrrAlreadyHeld);
 
+    // Se já detém Compartilhado (S) e pediu outro Compartilhado (S), não precisa fazer nada.
     if (existingHolder.Mode = lmShared) and (RequestedMode = lmShared) then
       Exit(lrrAlreadyHeld);
 
-    // UPGRADE: Transação possui S e quer X
+    // UPGRADE: Transação possui S e quer elevar para X (ex: leu e agora vai escrever w(x))
     if (existingHolder.Mode = lmShared) and (RequestedMode = lmExclusive) then
     begin
       otherHoldersCount := 0;
       conflictCount := 0;
+      // Verifica se existem outras transações além de TxId que também retêm S-lock
       for i := 0 to FHolders.Count - 1 do
       begin
         h := TLockHolder(FHolders[i]);
         if h.TxId <> TxId then
         begin
           Inc(otherHoldersCount);
+          // Popula lista de conflitantes para alimentar as arestas do Grafo de Espera (WFG)
           SetLength(ConflictingTxIds, conflictCount + 1);
           ConflictingTxIds[conflictCount] := h.TxId;
           if conflictCount <= High(ConflictingHeldModes) then
@@ -233,28 +264,30 @@ begin
         end;
       end;
 
+      // Regra de Upgrade Strict 2PL: Se ela for a ÚNICA detentora, promove imediatamente para X!
       if otherHoldersCount = 0 then
       begin
-        // É o único detentor: upgrade imediato!
         existingHolder.Mode := lmExclusive;
         Exit(lrrUpgraded);
       end
       else
+        // Há outras transações lendo simultaneamente; não pode promover para escrita exclusiva!
         Exit(lrrDeniedConflict);
     end;
   end;
 
-  // CASO 2: Recurso completamente livre
+  // CASO 2: Recurso completamente livre (sem nenhum detentor anterior)
+  // Concede o bloqueio imediatamente (seja S ou X).
   if FHolders.Count = 0 then
   begin
     FHolders.Add(TLockHolder.Create(TxId, RequestedMode));
     Exit(lrrGranted);
   end;
 
-  // CASO 3: Solicitação de Leitura Compartilhada (S)
+  // CASO 3: Solicitação de Leitura Compartilhada (S) sobre recurso já ocupado
   if RequestedMode = lmShared then
   begin
-    // Se o detentor atual tem Exclusive, conflito
+    // Se o recurso estiver detido em modo EXCLUSIVO (X) por outra transação, há CONFLITO!
     h := TLockHolder(FHolders[0]);
     if h.Mode = lmExclusive then
     begin
@@ -265,12 +298,15 @@ begin
       Exit(lrrDeniedConflict);
     end;
 
-    // Apenas Shared Locks presentes: concede compartilhado
+    // Regra Strict 2PL: Leituras são compatíveis entre si (S x S).
+    // Concede novo lock compartilhado simultâneo para esta transação!
     FHolders.Add(TLockHolder.Create(TxId, lmShared));
     Exit(lrrGranted);
   end;
 
-  // CASO 4: Solicitação de Escrita Exclusiva (X) com recurso ocupado
+  // CASO 4: Solicitação de Escrita Exclusiva (X) sobre recurso já ocupado.
+  // Regra Strict 2PL: O modo Exclusivo é incompatível com QUALQUER outro detentor (S ou X).
+  // Todas as transações atualmente detentoras entram na lista de conflito (arestas no WFG).
   conflictCount := FHolders.Count;
   SetLength(ConflictingTxIds, conflictCount);
   for i := 0 to conflictCount - 1 do
@@ -523,6 +559,15 @@ begin
   end;
 end;
 
+{ ReleaseAllLocks: Ponto central do protocolo Strict 2PL.
+  DIDÁTICA DO PASCAL E SGBD:
+  - 'out ReleasedItems': Em Pascal, o modificador 'out' indica que a variável é apenas
+    de saída, sendo inicializada e preenchida pela rotina para quem a chamou.
+  - Sob o protocolo Strict 2PL, nenhum lock pode ser liberado antes do término da transação.
+    Ao comitar ou abortar, esta rotina varre todos os recursos do banco e libera simultaneamente
+    todos os bloqueios detidos por TxId.
+  - O array 'ReleasedItems' retorna os itens desimpedidos (ex: 'x', 'y') para que o
+    escalonador possa acordar imediatamente as transações que estavam em fila de espera (FIFO). }
 procedure TLockManager.ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
 var
   i, count: Integer;

@@ -4,6 +4,23 @@
   Descrição: Interface de usuário para terminal com suporte a cores ANSI,
              tabelas formatadas, visualização passo a passo da construção da HF,
              exibição da Tabela de Locks, Grafo de Espera (WFG) e resumo final.
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: INTERFACE RICA DE TERMINAL EM OBJECT PASCAL
+  ---------------------------------------------------------------------------
+  1. CONSTRUTORES DE CLASSE ('class constructor') E VARIÁVEIS ESTÁTICAS ('class var'):
+     - Em Pascal, 'class var' declara uma variável compartilhada por todas as instâncias
+       (estática).
+     - 'class constructor' é executado automaticamente pelo runtime antes de qualquer
+       uso da classe, ideal para inicializar variáveis de classe como 'FUseColors := True'.
+
+  2. ESCAPES ANSI E EXPERIÊNCIA VISUAL:
+     - Cores e estilos ('\033[1;32m' para verde brilhante, '\033[0m' para reset)
+       são usados para destacar claramente os eventos do escalonador:
+       * Verde: Locks concedidos e transações comitadas.
+       * Amarelo: Conflitos e entradas em DELAY.
+       * Vermelho: Deadlocks detectados e abortos de vítimas.
+       * Ciano: Itens de dados e variáveis do banco.
 =============================================================================}
 unit uUI;
 

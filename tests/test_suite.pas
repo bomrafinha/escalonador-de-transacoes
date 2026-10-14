@@ -4,6 +4,26 @@
   Descrição: Bateria automatizada de testes unitários e de integração para
              validação de todas as propriedades e requisitos do trabalho,
              utilizando arquitetura Orientada a Objetos (OO).
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: O PAPEL DOS TESTES AUTOMATIZADOS NO PROJETO
+  ---------------------------------------------------------------------------
+  1. METODOLOGIA DE TESTES:
+     - Cada procedimento testa um aspecto isolado do motor de concorrência:
+       * Teste 1: Valida o analisador léxico/sintático (Parser) com múltiplos formatos.
+       * Teste 2: Valida escalonamento serial sem dependências conflitantes.
+       * Teste 3: Valida compatibilidade de múltiplos S-locks (leituras simultâneas).
+       * Teste 4: Valida entrada em DELAY por conflito e liberação atômica no Commit.
+       * Teste 5: Valida elevação de bloqueio (Lock Upgrade S -> X).
+       * Teste 6: Valida detecção e recuperação de Deadlock clássico (ciclo de 2 nós).
+       * Teste 7: Valida Deadlock em ciclo complexo de 3 nós (T1 -> T2 -> T3 -> T1).
+       * Teste 8: Valida o desfazimento no banco via Undo Log (Atomicidade ACID).
+       * Teste 9: Valida a integração com PostgreSQL real (tabelas e SQL físico).
+       * Teste 10: Valida a hierarquia de exceções personalizadas e o subsistema de logs.
+
+  2. GARANTIA DE ZERO REGRESSÕES:
+     - Sempre que alteramos o código, 'make test' executa todos os 55 testes
+       em fração de segundo, garantindo que nada foi quebrado.
 =============================================================================}
 program test_suite;
 

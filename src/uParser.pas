@@ -2,8 +2,27 @@
   Unidade: uParser
   Projeto: Simulador de Escalonador de Transações por 2PL Strict (SGBD)
   Descrição: Parser Orientado a Objetos para Histórias de Transação.
-             Instancia objetos polimórficos (TReadOperation, TWriteOperation,
-             TCommitOperation) populando a coleção THistory.
+             Converte strings brutas em objetos polimórficos especializados
+             (TReadOperation, TWriteOperation, TCommitOperation) populando
+             a coleção THistory.
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: O PARSER DE HISTÓRIAS EM OBJECT PASCAL
+  ---------------------------------------------------------------------------
+  1. MÉTODOS ESTÁTICOS ('class function'):
+     - Em Pascal, 'class function' define um método de classe (estático).
+     - Não exige criar instâncias com 'Create': você pode chamar diretamente
+       'THistoryParser.ParseHistory(...)'.
+
+  2. CONJUNTOS NATIVOS ('set of Char'):
+     - Pascal possui suporte de primeira classe a conjuntos: 'Ch in [' ', #9, ';']'.
+     - É extremamente performático e legível para testar caracteres separadores
+       (espaço, tabulação #9, quebra de linha #10/#13, ponto-e-vírgula).
+
+  3. SINTAXES SUPORTADAS:
+     - Notação canônica compacta: 'r1(x) w1(x) c1 r2(y) w2(y) c2'
+     - Notação com colchetes e ponto-e-vírgula: 'r1[x]; w1[x, 50]; c1;'
+     - Notação funcional: 'r(1, x) w(1, x, 100) c(1)'
 =============================================================================}
 unit uParser;
 
@@ -15,7 +34,7 @@ uses
   SysUtils, Classes, uTypes, uLogger;
 
 type
-  { Resultado do parsing de uma História Inicial }
+  { Resultado da análise léxica e sintática de uma História Inicial }
   TParseResult = record
     Success: Boolean;
     History: THistory;

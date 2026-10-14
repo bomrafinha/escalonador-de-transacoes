@@ -532,15 +532,32 @@ begin
     InteractiveLoop;
 end;
 
+{ ========================================================================= }
+{ PONTO DE ENTRADA DO PROGRAMA EXECUTÁVEL (PASCAL MAIN BLOCK)               }
+{ ========================================================================= }
+{ DIDÁTICA DO PASCAL:
+  - 'program <nome>;': Indica o início do programa executável (.lpr).
+  - O bloco executável principal começa com 'begin' e termina com 'end.' (com ponto final).
+  - PADRÃO OURO DE GERENCIAMENTO DE MEMÓRIA ('try..finally'):
+    Em linguagens sem Garbage Collector (como C++ e Pascal), todo objeto alocado na
+    Heap com '.Create' deve ser desalocado com '.Free'. O bloco 'try..finally'
+    garante que os objetos sejam SEMPRE destruídos, prevenindo vazamentos de memória
+    (memory leaks) mesmo em caso de erro.
+  - CAPTURA GLOBAL DE EXCEÇÕES ('try..except on E: Exception'):
+    Garante robustez industrial: nenhum erro inesperado derruba o processo sem antes
+    gravar o erro fatal no log de auditoria e exibir uma mensagem amigável. }
 begin
   try
+    // 1. Instanciação dos componentes de domínio na Heap
     GDatabase := TDatabase.Create;
     GLockManager := TLockManager.Create;
     GWFG := TWaitForGraph.Create;
     GScheduler := TStrict2PLScheduler.Create(GDatabase, GLockManager, GWFG);
     try
+      // 2. Executa a interface (seja CLI por argumentos ou Menu Interativo)
       ParseCommandLineAndRun;
     finally
+      // 3. Destruição segura e desalocação de todos os objetos na ordem inversa
       GScheduler.Free;
       GWFG.Free;
       GLockManager.Free;
@@ -551,6 +568,7 @@ begin
   except
     on E: Exception do
     begin
+      // 4. Registro no subsistema de logs e encerramento com código de erro
       LogFatal('Main', Format('Exceção fatal não tratada na execução principal: %s: %s', [E.ClassName, E.Message]));
       WriteLn(TConsoleUI.Colorize(Format('ERRO FATAL: [%s] %s', [E.ClassName, E.Message]), acBrightRed));
       ExitCode := 1;

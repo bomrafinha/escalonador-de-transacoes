@@ -4,6 +4,24 @@
   Descrição: Modelagem Orientada a Objetos (OO) do Banco de Dados em Memória:
              TDatabaseVariable (classe para variáveis), TUndoEntry (classe para
              entradas de Undo Log de Rollback) e TDatabase (gerenciador OO do BD).
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: O BANCO DE DADOS EM MEMÓRIA E O UNDO LOG
+  ---------------------------------------------------------------------------
+  1. REPRESENTAÇÃO DAS VARIÁVEIS / ITENS DE DADOS:
+     - No contexto acadêmico de concorrência, o banco é composto por variáveis
+       nomeadas ('x', 'y', 'saldo', etc.) armazenadas em memória RAM.
+     - Cada variável armazena seu valor atual, valor inicial e qual transação
+       fez o último acesso de leitura ou escrita.
+
+  2. COMO FUNCIONA O UNDO LOG (Garantia de Atomicidade ACID):
+     - Antes de aplicar uma nova escrita w_i(x, novo_valor), o sistema salva
+       uma entrada no Undo Log: (TxId, NomeDoItem, ValorAntigo, NovoValor).
+     - Commit: Se a transação comitar com sucesso, suas alterações tornam-se
+       permanentes e suas entradas no Undo Log são descartadas.
+     - Abort / Rollback: Se a transação for abortada (ex: vítima de deadlock),
+       o escalonador percorre o Undo Log em ordem inversa (LIFO) e restaura
+       o valor anterior de cada variável modificada ('v.CurrentValue := entry.OldValue').
 =============================================================================}
 unit uDatabase;
 
@@ -18,11 +36,11 @@ type
   { Objeto que representa uma Variável/Item de Dado no Banco de Dados }
   TDatabaseVariable = class
   private
-    FName: String;
-    FCurrentValue: Integer;
-    FInitialValue: Integer;
-    FLastModifiedByTx: Integer;
-    FLastReadByTx: Integer;
+    FName: String;             { Nome identificador (ex: 'x', 'y') }
+    FCurrentValue: Integer;    { Valor atual no banco }
+    FInitialValue: Integer;    { Valor antes de qualquer transação modificar }
+    FLastModifiedByTx: Integer;{ ID da transação que realizou a última escrita }
+    FLastReadByTx: Integer;    { ID da transação que realizou a última leitura }
   public
     constructor Create(const AName: String; AInitialValue: Integer = 0);
 

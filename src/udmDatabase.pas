@@ -6,6 +6,27 @@
              (TSQLTransaction) e execução de consultas (TSQLQuery) com o PostgreSQL.
              Isola a camada de persistência em disco seguindo o padrão de projeto
              canônico do Lazarus/Delphi.
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: DATAMODULE DO LAZARUS E PERSISTÊNCIA REAL
+  ---------------------------------------------------------------------------
+  1. O QUE É UM TDataModule?
+     - Em Lazarus/Delphi, 'TDataModule' é uma classe especializada (descendente de
+       TComponent) destinada a concentrar componentes de banco de dados, regras de
+       negócio e conexões que não possuem interface gráfica direta.
+     - Ele é acompanhado por um arquivo de metadados visuais ('udmDatabase.lfm').
+       Ao abrir o projeto no Lazarus IDE e pressionar F12, o desenvolvedor visualiza
+       o Designer Visual do DataModule!
+
+  2. COMPONENTES DO FRAMEWORK SQLDB (NATIVO DA FCL):
+     - TPQConnection: Driver nativo para conexão com o servidor PostgreSQL (libpq).
+     - TSQLTransaction: Gerencia o início, commit e rollback de transações físicas SQL.
+     - TSQLQuery: Executa comandos DDL (CREATE TABLE) e DML (SELECT, INSERT, UPDATE).
+
+  3. TABELAS PERSISTIDAS NO POSTGRESQL ('escalonador_sgbd'):
+     - 'simulador_dados': Armazena os valores persistentes das variáveis (x, y, saldo).
+     - 'simulador_undo_log': Registra o histórico transacional de alterações para rollback.
+     - 'simulador_historico_execucoes': Grava a trilha de auditoria completa da HF.
 =============================================================================}
 unit udmDatabase;
 

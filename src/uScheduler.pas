@@ -4,6 +4,44 @@
   Descrição: Modelagem Orientada a Objetos (OO) do Escalonador Strict 2PL:
              TTransaction (objeto transação com ciclo de vida e histórico próprio)
              e TStrict2PLScheduler (motor central orquestrador orientado a objetos).
+
+  ---------------------------------------------------------------------------
+  GUIA TEÓRICO E DIDÁTICO: O MOTOR DO ESCALONADOR STRICT 2PL
+  ---------------------------------------------------------------------------
+  1. CICLO DE VIDA DE UMA OPERAÇÃO:
+     - O escalonador consome operações da fila da História Inicial (HIQueue) uma a uma.
+     - Antes de executar r(x) ou w(x), o escalonador solicita o lock correspondente:
+       - r_i(x): solicita S(x) (Compartilhado).
+       - w_i(x): solicita X(x) (Exclusivo) ou Upgrade se já possuir S(x).
+     - Se o lock for CONCEDIDO: a operação executa no banco de dados e entra na
+       História Final (HF).
+     - Se houver CONFLITO: a transação T_i entra em DELAY (suspensa). A operação
+       é enfileirada no recurso e arestas direcionadas T_i -> T_j são inseridas
+       no Grafo de Espera (WFG).
+
+  2. PRESERVAÇÃO DA ORDEM INTERNA DA TRANSAÇÃO (DeferredOps):
+     - Um princípio sagrado de SGBD: uma transação não pode executar sua instrução #2
+       antes de sua instrução #1 ter sido concluída!
+     - Portanto, quando T_i está em DELAY e chegam novas operações de T_i na HI,
+       essas novas operações NÃO são descartadas nem ultrapassam a bloqueada:
+       elas são retidas na fila interna 'FDeferredOps'.
+     - Quando T_i finalmente é acordada, 'ProcessDeferredQueueForTx' descarrega
+       essas operações retidas em ordem estrita.
+
+  3. TRATAMENTO DE DEADLOCK (WFG DFS + ROLLBACK + REINÍCIO):
+     - A cada aresta inserida no WFG, o detector executa uma DFS.
+     - Se encontrar ciclo:
+       1) Escolhe a Vítima pelo critério configurado (ex: menor número de ops na HF).
+       2) Executa ROLLBACK das escritas da vítima no banco via Undo Log.
+       3) EXPURGA da HF todas as operações que pertenciam à vítima.
+       4) LIBERA todos os bloqueios da vítima e remove suas arestas do WFG.
+       5) REINSERE a sequência original completa da vítima ao final da HI.
+       6) DESPERTA transações que aguardavam os locks que a vítima liberou.
+
+  4. TÉRMINO DA TRANSAÇÃO (COMMIT):
+     - Ao processar c_i: a operação entra na HF, as escritas são consolidadas no banco,
+       o Undo Log de T_i é descartado e TODOS os locks de T_i são liberados.
+     - Todas as transações em espera pelos dados liberados são despertadas na ordem FIFO.
 =============================================================================}
 unit uScheduler;
 
