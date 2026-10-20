@@ -39,7 +39,7 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
 4. **Tratamento de Deadlock (Seleção de Vítima, Rollback e Re-escalonamento):**
    - **Múltiplos Critérios Configuráveis de Seleção de Vítima:**
      1. *Menor número de operações na HF* (padrão): minimiza trabalho computacional perdido e esforço de rollback.
-     2. *Transação mais jovem* (maior ID / início mais recente): prioriza transações mais antigas (inspirado no princípio *Wait-Die*).
+     2. *Transação mais jovem* (ordem de início mais recente; ID serve como desempate): prioriza transações mais antigas.
      3. *Transação mais antiga* (menor ID).
      4. *Solicitante mais recente*: transação que acabou de emitir a requisição que fechou o ciclo.
      5. *Menor quantidade de locks detidos*.
@@ -59,7 +59,7 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
    - **Parser Flexível:** Aceita notação tradicional (`r1(x) w1(x) c1`), colchetes (`r1[x]; c1`), parâmetros funcionais (`r(1, x); c(1)`), espaços, tabulações e quebras de linha.
    - **Carregamento de Arquivos:** Permite carregar arquivos de texto externos com histórias.
    - **Exportação de Relatórios:** Salva o log completo de execução e o estado final em arquivo texto.
-   - **Bateria Automatizada de Testes:** Suíte de 61 testes unitários e de integração validando todos os cenários sem qualquer falha.
+   - **Bateria Automatizada de Testes:** Suíte disponível em `tests/test_suite.pas`, cobrindo parser, locks, escalonamento, deadlocks, rollback e integração com PostgreSQL. Os arquivos do projeto divergem sobre a quantidade (47/55); este relatório não afirma um total nem resultado de execução sem validação.
 
 7. **Tratamento Robusto de Exceções e Subsistema de Auditoria/Logs Tripartido ("Nível NASA"):**
    - **Hierarquia de Exceções Tipadas em Orientação a Objetos:** Classes derivadas de `ESimulatorException` especializadas para cada camada arquitetural: `EParserException`, `ELockException`, `EDeadlockException`, `EDatabaseException` e `ETransactionException`.
@@ -68,7 +68,7 @@ O simulador recebe uma **História Inicial (HI)** com a sequência cronológica 
      1. **Log de Execução (`execucao.log`):** Trilha cronológica passo a passo de todas as requisições de lock, detecções de conflito, entradas em delay, upgrades e desimpedimento no commit (`DEBUG`, `INFO`, `WARN`).
      2. **Log de Erros (`erro.log`):** Canal de contenção exclusivo para exceções, erros sintáticos de parser, falhas de I/O e inconsistências (`ERROR`, `FATAL`).
      3. **Log de Resultados (`resultado.log`):** Relatório consolidado final gerado a cada simulação concluída, contendo HI, HF serializada, estado final do BD, transações e tabela de passos executados.
-   - **Zero Vazamentos de Memória (*Zero Memory Leaks*):** Verificado e validado com o utilitário `heaptrc` do Free Pascal (`0 unfreed memory blocks`).
+   - **Gerenciamento de memória:** As coleções proprietárias liberam seus objetos e as listas de operações executadas mantêm referências sem posse, conforme as regras de ownership documentadas no projeto.
 
 ### 2.2. Características Não Implementadas (Delimitação do Escopo)
 
@@ -87,7 +87,7 @@ Cada operação possui um identificador de tipo, o número da transação à qua
   - Exemplos: `r1(x)`, `r2(y)`, `r(1, x)`.
 - **Escrita:** `w<id>(<var>)` ou `w<id>(<var>, <valor>)` ou `w<id>[<var>]`
   - Exemplos: `w1(x)`, `w2(y)`, `w1(x, 150)`.
-  - Se o valor não for fornecido explicitamente, o simulador calcula um novo valor consistente de modo determinístico baseado no ID da transação ($x := x + T_{id} \times 10$).
+  - Se o valor não for fornecido explicitamente, o simulador calcula automaticamente um novo valor de forma determinística.
 - **Commit:** `c<id>` ou `c(<id>)` ou `commit<id>`
   - Exemplos: `c1`, `c2`, `c(3)`.
 
@@ -355,35 +355,7 @@ type
 ### 5.3. Tabela de Bloqueios (Lock Table) e Concessões (`uLockManager.pas`)
 A tabela de bloqueios mapeia cada recurso/variável aos seus detentores atuais e à fila de requisições pendentes:
 
-```pascal
-type
-  TLockHolder = record
-    TxId: Integer;
-    Mode: TLockMode;          // lmShared (S) ou lmExclusive (X)
-  end;
-
-  TLockWaitRequest = record
-    TxId: Integer;
-    RequestedMode: TLockMode;
-    Op: TOperation;
-    Timestamp: Int64;
-  end;
-
-  TLockTableEntry = record
-    Item: String;                     // Variável protegida
-    Holders: array of TLockHolder;    // Lista de transações com lock concedido
-    WaitQueue: array of TLockWaitRequest; // Fila FIFO de espera
-  end;
-
-  TLockManager = class
-  private
-    FEntries: array of TLockTableEntry;
-  public
-    function RequestLock(...): TLockRequestResult;
-    procedure ReleaseAllLocks(TxId: Integer; out ReleasedItems: TStringDynArray);
-    function TryGrantNextWaiter(const Item: String; ...): Boolean;
-  end;
-```
+Na implementação, `TLockHolder`, `TLockWaitRequest` e `TResourceLock` são classes. Cada objeto `TResourceLock` representa uma variável e contém listas proprietárias de detentores e solicitações em espera. `TLockManager` mantém a coleção proprietária desses recursos e centraliza as requisições, liberações e concessões seguintes.
 
 #### Regras da Matriz de Compatibilidade:
 - **S solicitado e Recurso Livre:** Concedido como $S$.
@@ -396,22 +368,7 @@ type
 - **X solicitado e Recurso com qualquer detentor diferente:** Bloqueado. Transação entra em *delay*.
 
 ### 5.4. Controle de Transações e Escalonador (`uScheduler.pas`)
-Para cada transação $T_i$, o escalonador mantém um registro de controle:
-```pascal
-type
-  TTransactionControl = record
-    TxId: Integer;
-    State: TTransactionState;      // Ativa, Delay, Committed, Abortada
-    StartOrder: Integer;          // Ordem de chegada para critério de vítima
-    RestartCount: Integer;        // Quantidade de reinícios sofridos
-    OriginalOps: THistory;        // Conjunto original de operações da transação
-    ExecutedOps: THistory;        // Operações da transação presentes na HF
-    DeferredOps: THistory;        // Operações que chegaram enquanto em Delay
-    BlockedOp: TOperation;        // Operação que causou o bloqueio
-    WaitingForItem: String;       // Item de dado em disputa
-    WaitingForMode: TLockMode;    // Modo solicitado
-  end;
-```
+Para cada transação, `TTransaction` armazena seu identificador, estado, ordem de início e contador de reinícios. Também mantém três histórias: clones das operações originais para permitir reinício, referências às operações executadas que estão na HF e operações adiadas enquanto aguarda. A operação bloqueada e o dado/modo solicitados ficam registrados para retomar a execução corretamente.
 
 ---
 
@@ -480,13 +437,13 @@ fpc -Mobjfpc -Sh -O2 -Fusrc escalonador.lpr -obin/simulador
 fpc -Mobjfpc -Sh -O2 -Fusrc tests/test_suite.pas -obin/test_suite
 ```
 
-### 7.3. Execução dos Testes Automatizados
+### 7.3. Execução da Suíte Automatizada
 ```bash
 make test
 # Ou:
 ./bin/test_suite
 ```
-*Resultado:* Todos os 47 testes unitários e de integração são executados e validados automaticamente (100% de sucesso), cobrindo serialização, locks S e X, upgrades, deadlocks em ciclo de 2 e 3 transações, rollback em memória e integração completa com banco de dados PostgreSQL real.
+*Abrangência:* A suíte cobre parser, locks compartilhados e exclusivos, upgrades, delays, deadlocks, rollback e cenários com banco de dados. Como os arquivos do repositório informam quantidades diferentes, execute `make test` no ambiente de entrega antes de registrar total e resultado.
 
 ### 7.4. Execução Interativa e Modos de Operação
 ```bash
@@ -520,7 +477,30 @@ O projeto inclui os arquivos oficiais do Lazarus (`escalonador.lpi` e `escalonad
 
 ---
 
-## 8. Conclusão
+## 8. Conferência dos Requisitos do Enunciado
+
+| Requisito | Como o projeto atende |
+|---|---|
+| Receber uma HI com operações de leitura, escrita e commit | O parser aceita essas operações em texto digitado, arquivo ou cenário pronto. |
+| Inserir locks sem incluí-los na HI | O escalonador solicita automaticamente `S` para leitura e `X` para escrita antes de executar cada operação. Locks e liberações são eventos internos da simulação. |
+| Construir e exibir a HF passo a passo | A interface pode mostrar a HI restante, a HF acumulada, o estado dos locks, das transações, do banco e do WFG a cada etapa. |
+| Suspender conflitos e preservar a ordem da transação | A operação bloqueada fica em espera; as operações seguintes daquela transação são retidas até que ela possa continuar. |
+| Detectar e explicar deadlocks | O WFG representa as dependências entre transações. A DFS detecta ciclos; o simulador registra a descrição do ciclo e aplica o critério de vítima selecionado. |
+| Abortar, desfazer e reiniciar a vítima | O rollback usa o Undo Log, as operações da vítima são removidas da HF e a sequência original é colocada novamente no fim da HI. |
+| Simular os dados em memória | `TDatabase` mantém variáveis e seus valores em memória, com suporte a commit e rollback. O PostgreSQL é uma opção adicional. |
+| Entregar relatório com entrada, saída, estruturas e tratamento de deadlock | Esses tópicos estão descritos nas seções 3 a 6 deste documento. |
+
+### Exemplo resumido de deadlock
+
+Considere a HI `r1(x) r2(y) w1(y) w2(x) c1 c2`. T1 lê `x` e T2 lê `y`, obtendo locks compartilhados. Depois, T1 tenta escrever em `y` e espera pelo lock de T2; T2 tenta escrever em `x` e espera pelo lock de T1. O WFG passa a conter `T1 → T2` e `T2 → T1`, formando um ciclo. Com o critério padrão, o simulador escolhe para vítima a transação com menos operações já executadas na HF (com desempate pela transação mais jovem), desfaz suas alterações, remove suas operações da HF e agenda sua sequência original para reinício. A outra transação pode então obter o recurso liberado e prosseguir. O log da execução registra o ciclo, a vítima e os passos de recuperação.
+
+### Limites e pontos de atenção
+
+- O banco em memória é a opção suficiente para cumprir o enunciado. O backend PostgreSQL é opcional e requer um servidor configurado para ser utilizado.
+- O escopo trabalha com locks por variável e não implementa locks de intenção ou níveis de granularidade maiores.
+- Os arquivos do repositório informam quantidades diferentes de testes (47 e 55). Portanto, este relatório descreve a existência e a abrangência da suíte, mas não declara uma contagem nem um resultado de execução. Antes da entrega, execute `make test` e atualize esta informação com a saída observada.
+
+## 9. Conclusão
 
 A implementação apresentada atende com completude a todos os requisitos teóricos e práticos estipulados para o simulador de escalonamento 2PL Strict:
 - As histórias são consumidas na ordem de chegada e reorganizadas estritamente conforme a disciplina de bloqueios e compatibilidade de modos.
